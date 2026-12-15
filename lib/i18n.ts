@@ -629,6 +629,8 @@ const gu: Record<DictKey, string> = {
 export type Lang = "en" | "gu";
 export const CUSTOMER_LANG_COOKIE = "sc_lang_c";
 export const ADMIN_LANG_COOKIE = "sc_lang_a";
+/** Landing page and browser demo. */
+export const LANDING_LANG_COOKIE = "sc_lang_l";
 export const dictionaries: Record<Lang, Record<DictKey, string>> = { en, gu };
 
 export function translate(lang: Lang, key: DictKey, vars?: Record<string, string | number>): string {

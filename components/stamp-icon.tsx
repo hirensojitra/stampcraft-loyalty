@@ -9,6 +9,7 @@ import {
   Stamp,
   Star,
   type LucideIcon,
+  IceCreamCone,
 } from "lucide-react";
 
 export const STAMP_ICON_MAP: Record<string, LucideIcon> = {
@@ -21,6 +22,7 @@ export const STAMP_ICON_MAP: Record<string, LucideIcon> = {
   shield: Shield,
   printer: Printer,
   coffee: Coffee,
+  icecream: IceCreamCone,
 };
 
 export function StampIcon({ name, className, strokeWidth = 1.75 }: { name: string; className?: string; strokeWidth?: number }) {

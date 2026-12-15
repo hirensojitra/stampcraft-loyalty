@@ -1,30 +1,25 @@
-import Link from "next/link";
+import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { I18nProvider } from "@/components/i18n-provider";
+import { Landing } from "@/components/landing/landing";
+import { LANDING_LANG_COOKIE } from "@/lib/i18n";
 
-export default function Home() {
+export const metadata: Metadata = {
+  title: "StampCraft · Digital loyalty stamp cards for local shops",
+  description:
+    "Customers scan your counter QR and collect stamps on their phone. No app to install. Accept each stamp in one tap, send WhatsApp reward alerts, and know your regulars. Try the live demo.",
+  openGraph: {
+    title: "StampCraft · Paper stamp cards get lost. StampCraft cards don't.",
+    description: "Digital loyalty stamp cards for local shops, in Gujarati and English. Try the live demo.",
+    type: "website",
+  },
+};
+
+export default async function Home() {
+  const lang = (await cookies()).get(LANDING_LANG_COOKIE)?.value === "gu" ? "gu" : "en";
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-6 py-16">
-      <p className="text-[15px] font-semibold">StampCraft</p>
-      <h1 className="mt-6 text-[34px] font-semibold leading-[1.15] tracking-tight text-ink">
-        Paper-style loyalty cards for the shop around the corner.
-      </h1>
-      <p className="mt-4 max-w-md text-[17px] leading-relaxed text-stone">
-        Customers scan the counter QR, verify once on WhatsApp, and collect a stamp every visit. You approve each one
-        from your phone.
-      </p>
-      <div className="mt-10 flex flex-wrap gap-3">
-        <Link
-          href="/login"
-          className="inline-flex h-12 items-center rounded-xl bg-ink px-5 text-[15px] font-medium text-white hover:bg-[#2a2a2e]"
-        >
-          Merchant sign in
-        </Link>
-        <Link
-          href="/s/khodaldham-cover-house"
-          className="inline-flex h-12 items-center rounded-xl border border-line bg-card px-5 text-[15px] font-medium hover:border-line-strong"
-        >
-          See a sample card
-        </Link>
-      </div>
-    </main>
+    <I18nProvider initialLang={lang} cookieName={LANDING_LANG_COOKIE}>
+      <Landing />
+    </I18nProvider>
   );
 }
