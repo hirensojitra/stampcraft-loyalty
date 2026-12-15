@@ -11,6 +11,7 @@ import {
   customerOf,
   demoClaim,
   demoHandle,
+  demoOffer,
   demoReset,
   demoUndo,
   demoWalkIn,
@@ -154,39 +155,40 @@ export function DemoApp({ embed = false, initialView = "phone" }: { embed?: bool
       onPointerDown={() => unlockAudio()}
     >
       <header className={cx("border-b border-line bg-paper/90 backdrop-blur", !embed && "sticky top-0 z-30")}>
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
           {!embed ? (
-            <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:opacity-80">
+            <Link href="/" className="-ml-2 inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink hover:bg-black/[0.04]">
               <ArrowLeft className="size-4" aria-hidden />
               {w("home")}
             </Link>
           ) : null}
-          <div className="min-w-0 flex-1">
+          <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-auto">
             <p className={cx("flex items-center gap-2 text-[15px] font-semibold", gu)}>
-              <span className="inline-flex size-2 rounded-full bg-accent" aria-hidden />
+              <span className="inline-flex size-2 shrink-0 rounded-full bg-accent" aria-hidden />
               {w("title")} · {lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}
             </p>
             <p className={cx("text-xs text-stone", gu)}>{w("local")}</p>
           </div>
-          <LangToggle className="h-9" />
+          <LangToggle className="ml-auto h-10 sm:ml-0" />
           <Button
             variant="secondary"
-            className="h-9 px-3"
+            className="h-10 px-3"
+            aria-label={w("reset")}
             onClick={() => {
               demoReset();
               toast(w("resetDone"));
             }}
           >
             <RotateCcw className="size-4" aria-hidden />
-            <span className={gu}>{w("reset")}</span>
+            <span className={cx("hidden min-[380px]:inline", gu)}>{w("reset")}</span>
           </Button>
         </div>
       </header>
 
       <div className="mx-auto max-w-6xl px-4 pb-10 pt-5 sm:px-6">
-        <ol className={cx("mb-5 grid gap-2 text-sm text-stone sm:grid-cols-3", gu)}>
+        <ol className={cx("mb-5 grid gap-2 text-[13px] text-stone sm:grid-cols-3 sm:text-sm", gu)}>
           {(["step1", "step2", "step3"] as const).map((k, i) => (
-            <li key={k} className="flex items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2.5">
+            <li key={k} className="flex items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 sm:py-2.5">
               <span className="num inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-white">
                 {i + 1}
               </span>
@@ -210,23 +212,23 @@ export function DemoApp({ embed = false, initialView = "phone" }: { embed?: bool
               aria-selected={view === key}
               onClick={() => setView(key)}
               className={cx(
-                "inline-flex h-10 items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors",
+                "inline-flex h-11 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-2 text-[13px] font-medium transition-colors min-[380px]:text-sm",
                 view === key ? "bg-ink text-white" : "text-stone hover:text-ink",
                 gu,
               )}
             >
-              <Icon className="size-4" aria-hidden />
-              {label}
+              <Icon className="hidden size-4 shrink-0 min-[360px]:block" aria-hidden />
+              <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
 
         {mounted ? (
-          <div className="grid items-start gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
-            <section aria-label={w("phoneTab")} className={cx(view !== "phone" && "hidden lg:block")}>
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
+            <section aria-label={w("phoneTab")} className={cx("min-w-0", view !== "phone" && "hidden lg:block")}>
               <PhonePane onGoCounter={() => setView("counter")} />
             </section>
-            <section aria-label={w("counterTab")} className={cx(view !== "counter" && "hidden lg:block")}>
+            <section aria-label={w("counterTab")} className={cx("min-w-0", view !== "counter" && "hidden lg:block")}>
               <CounterPane />
             </section>
           </div>
@@ -268,7 +270,7 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
           setBanner({ text: w("stamped"), tone: "ok" });
           if ("vibrate" in navigator) navigator.vibrate?.([30, 40, 60]);
         } else {
-          const reward = DEMO_OFFER.rewards.find((x) => x.id === r.rewardId);
+          const reward = demoOffer(lang).rewards.find((x) => x.id === r.rewardId);
           setBanner({ text: w("rewardGiven", { reward: reward?.rewardTitle ?? "" }), tone: "ok" });
         }
       } else if (was === "PENDING" && r.status === "DECLINED") {
@@ -289,15 +291,15 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
 
   return (
     <div className="mx-auto w-full max-w-[380px]">
-      <div className="relative rounded-[44px] border-[10px] border-ink bg-paper p-0 shadow-[0_30px_60px_-30px_rgba(24,24,27,0.45)]">
-        <div className="absolute left-1/2 top-2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-ink" aria-hidden />
-        <div className="max-h-[720px] min-h-[620px] overflow-y-auto rounded-[34px] px-4 pb-6 pt-10">
+      <div className="relative rounded-[32px] border-[6px] border-ink bg-paper shadow-[0_30px_60px_-30px_rgba(24,24,27,0.45)] sm:rounded-[44px] sm:border-[10px]">
+        <div className="absolute left-1/2 top-1.5 z-10 h-4 w-20 -translate-x-1/2 rounded-full bg-ink sm:top-2 sm:h-5 sm:w-24" aria-hidden />
+        <div className="rounded-[26px] px-3 pb-5 pt-8 sm:rounded-[34px] sm:px-4 sm:pb-6 sm:pt-10 lg:max-h-[720px] lg:min-h-[620px] lg:overflow-y-auto">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-accent text-white">
               <IceCreamCone className="size-6" aria-hidden />
             </span>
             <div className="min-w-0">
-              <p className={cx("truncate text-[17px] font-semibold leading-tight", gu)}>{lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}</p>
+              <p className={cx("text-[17px] font-semibold leading-tight", gu)}>{lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}</p>
               <p className={cx("text-sm text-stone", gu)}>{lang === "gu" ? DEMO_SHOP.taglineGu : DEMO_SHOP.tagline}</p>
             </div>
           </div>
@@ -324,7 +326,7 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
 
           <div className="mt-4">
             <StampCard
-              offer={DEMO_OFFER}
+              offer={demoOffer(lang)}
               card={card}
               pressedIndex={pressed}
               compact
@@ -432,10 +434,10 @@ function CounterPane() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="ticket px-5 py-4">
+      <div className="ticket px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <p className={cx("text-lg font-semibold", gu)}>
+          <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+            <p className={cx("text-lg font-semibold leading-snug", gu)}>
               {w("counter")} · {lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}
             </p>
             <p className="mt-0.5 inline-flex items-center gap-1.5 text-sm text-approve">
@@ -445,6 +447,7 @@ function CounterPane() {
           </div>
           <Button
             variant="secondary"
+            className="w-full sm:w-auto"
             onClick={() => {
               const name = demoWalkIn();
               if (name) toast(w("walkInToast", { name }));
@@ -454,7 +457,7 @@ function CounterPane() {
             <span className={gu}>{w("walkIn")}</span>
           </Button>
         </div>
-        <dl className="mt-4 grid grid-cols-3 divide-x divide-line rounded-xl border border-line">
+        <dl className="mt-4 grid grid-cols-3 divide-x divide-line rounded-xl border border-line [&>div]:min-w-0">
           {(
             [
               ["customers", s.customers.length],
@@ -462,7 +465,7 @@ function CounterPane() {
               ["rewardsToday", rewardsToday],
             ] as const
           ).map(([k, v]) => (
-            <div key={k} className="px-3 py-2.5">
+            <div key={k} className="px-2.5 py-2.5 sm:px-3">
               <dt className={cx("text-xs text-stone", gu)}>{w(k)}</dt>
               <dd className="num mt-0.5 text-xl font-semibold">{v}</dd>
             </div>
@@ -484,15 +487,15 @@ function CounterPane() {
         )}
       </div>
 
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5 [&>section]:min-w-0">
         <section aria-label={w("today")}>
           <h3 className={cx("text-[15px] font-semibold", gu)}>{w("today")}</h3>
           <ul className="mt-2 divide-y divide-line rounded-[var(--radius-ticket)] border border-line bg-card">
             {handled.map((r) => {
               const left = Math.ceil(((r.handledAt ?? 0) + DEMO_UNDO_MS - now) / 1000);
               return (
-                <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                  <span className="num w-16 shrink-0 text-stone">{timeFmt.format(new Date(r.handledAt!))}</span>
+                <li key={r.id} className="flex items-center gap-2 px-3 py-2.5 text-sm sm:gap-3 sm:px-4">
+                  <span className="num w-14 shrink-0 text-stone sm:w-16">{timeFmt.format(new Date(r.handledAt!))}</span>
                   <span className="min-w-0 flex-1 truncate">
                     {nameOf(r)} <span className={cx("text-stone", gu)}>· {r.type === "STAMP" ? w("stampReq") : w("redeemReq")}</span>
                   </span>
@@ -568,7 +571,7 @@ function QueueCard({
   const gu = lang === "gu" ? "font-gu" : "";
   const c = customerOf(s, r.customerId);
   const card = cardOf(s, r.customerId);
-  const reward = DEMO_OFFER.rewards.find((x) => x.id === r.rewardId);
+  const reward = demoOffer(lang).rewards.find((x) => x.id === r.rewardId);
   const mins = Math.floor((now - r.createdAt) / 60_000);
   const isMe = r.customerId === s.meId;
   // Don't let a stale "ready" reward be given twice.

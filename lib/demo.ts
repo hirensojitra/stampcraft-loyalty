@@ -32,6 +32,21 @@ export const DEMO_OFFER: PublicOffer = {
   ],
 };
 
+const DEMO_OFFER_GU = {
+  description: "દરેક મુલાકાતે એક સ્ટેમ્પ. છ સ્ટેમ્પ પછી આગલો સ્કૂપ અમારા તરફથી.",
+  rewards: { "demo-r3": "મફત એક્સ્ટ્રા ટોપિંગ", "demo-r6": "મફત સિંગલ સ્કૂપ" } as Record<string, string>,
+};
+
+/** The demo offer with its description and rewards in the chosen language. */
+export function demoOffer(lang: "en" | "gu"): PublicOffer {
+  if (lang !== "gu") return DEMO_OFFER;
+  return {
+    ...DEMO_OFFER,
+    description: DEMO_OFFER_GU.description,
+    rewards: DEMO_OFFER.rewards.map((r) => ({ ...r, rewardTitle: DEMO_OFFER_GU.rewards[r.id] ?? r.rewardTitle })),
+  };
+}
+
 export type DemoStatus = "PENDING" | "APPROVED" | "DECLINED" | "REVERSED";
 
 export interface DemoCustomer {

@@ -22,7 +22,7 @@ import {
   Undo2,
   Users,
 } from "lucide-react";
-import { DEMO_OFFER } from "@/lib/demo";
+import { demoOffer } from "@/lib/demo";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
 import { cx } from "../ui";
@@ -249,7 +249,9 @@ function ScrollStamps() {
 
 /** Hero visual: a stamp card that keeps filling, with counter notifications floating by. */
 function HeroCard() {
-  const c = COPY[useI18n().lang].hero;
+  const { lang } = useI18n();
+  const c = COPY[lang].hero;
+  const offer = demoOffer(lang);
   const [stamps, setStamps] = useState(2);
   useEffect(() => {
     const id = setInterval(() => setStamps((n) => (n >= 6 ? 1 : n + 1)), 1800);
@@ -260,8 +262,8 @@ function HeroCard() {
       <div className="absolute -inset-6 -z-10 rounded-[40px] bg-[radial-gradient(circle_at_30%_20%,rgba(217,70,122,0.18),transparent_60%),radial-gradient(circle_at_80%_80%,rgba(30,111,80,0.14),transparent_55%)]" />
       <div className="rotate-[-2deg] transition-transform duration-500 hover:rotate-0">
         <StampCard
-          offer={DEMO_OFFER}
-          card={{ offerId: DEMO_OFFER.id, currentStamps: stamps, completedCycles: 0, redeemedRewardIds: [] }}
+          offer={offer}
+          card={{ offerId: offer.id, currentStamps: stamps, completedCycles: 0, redeemedRewardIds: [] }}
           pressedIndex={stamps}
           compact
         />
@@ -324,7 +326,7 @@ export function Landing() {
     <div className={cx("overflow-x-clip", gu)} style={{ ["--accent" as string]: "#d9467a" }}>
       {/* Nav */}
       <header className="sticky top-0 z-40 border-b border-line/70 bg-paper/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-3 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-8">
           <Link href="/" className="flex items-center gap-2 text-[17px] font-semibold tracking-tight">
             <span className="inline-flex size-8 items-center justify-center rounded-xl bg-ink text-white">
               <Sparkles className="size-4" aria-hidden />
@@ -334,19 +336,20 @@ export function Landing() {
           <div className="hidden md:block">
             <ScrollStamps />
           </div>
-          <nav aria-label="Main" className="ml-auto hidden items-center gap-6 text-sm text-stone lg:flex">
+          <nav aria-label="Main" className="ml-auto hidden items-center gap-1 text-sm text-stone lg:flex [&>a]:rounded-lg [&>a]:px-3 [&>a]:py-2.5 [&>a:hover]:bg-black/[0.04]">
             <a href="#how" className="hover:text-ink">{c.nav.how}</a>
             <a href="#demo" className="hover:text-ink">{c.nav.demo}</a>
             <a href="#features" className="hover:text-ink">{c.nav.features}</a>
             <a href="#faq" className="hover:text-ink">{c.nav.faq}</a>
           </nav>
-          <div className="ml-auto flex items-center gap-2 lg:ml-0">
+          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
             <LangToggle className="h-10" />
             <Link
               href="/login"
-              className="hidden h-10 items-center rounded-full border border-line bg-card px-4 text-sm font-medium hover:border-line-strong sm:inline-flex"
+              className="inline-flex h-10 items-center whitespace-nowrap rounded-full border border-line bg-card px-3 text-sm font-medium hover:border-line-strong sm:px-4"
             >
-              {c.nav.signIn}
+              <span className="hidden sm:inline">{c.nav.signIn}</span>
+              <span className="sm:hidden">{lang === "gu" ? "સાઇન ઇન" : "Sign in"}</span>
             </Link>
           </div>
         </div>
@@ -360,16 +363,16 @@ export function Landing() {
               <span className="inline-flex size-2 rounded-full bg-accent" aria-hidden />
               {c.hero.kicker}
             </p>
-            <h1 className="mt-5 text-[40px] font-semibold leading-[1.08] tracking-tight sm:text-[56px]">
+            <h1 className="mt-5 text-[34px] font-semibold leading-[1.1] tracking-tight min-[380px]:text-[40px] sm:text-[56px]">
               {c.hero.title1}
               <br />
               <span className="text-accent">{c.hero.title2}</span>
             </h1>
             <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-stone sm:text-lg">{c.hero.body}</p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Link
                 href="/demo"
-                className="inline-flex h-13 items-center gap-2 rounded-2xl bg-ink px-6 py-3.5 text-[16px] font-medium text-white shadow-[0_10px_30px_-12px_rgba(24,24,27,0.6)] hover:bg-[#2a2a2e]"
+                className="inline-flex h-13 justify-center items-center gap-2 rounded-2xl bg-ink px-6 py-3.5 text-[16px] font-medium text-white shadow-[0_10px_30px_-12px_rgba(24,24,27,0.6)] hover:bg-[#2a2a2e]"
               >
                 {c.hero.demo}
                 <ArrowRight className="size-4" aria-hidden />
@@ -378,7 +381,7 @@ export function Landing() {
                 href={waLink(hello)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-13 items-center gap-2 rounded-2xl border border-line bg-card px-6 py-3.5 text-[16px] font-medium hover:border-line-strong"
+                className="inline-flex h-13 items-center justify-center gap-2 rounded-2xl border border-line bg-card px-6 py-3.5 text-[16px] font-medium hover:border-line-strong"
               >
                 <MessageCircle className="size-4 text-approve" aria-hidden />
                 {c.hero.talk}
@@ -533,12 +536,12 @@ export function Landing() {
         <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{c.faq.title}</h2>
         <div className="mt-8 divide-y divide-line rounded-[var(--radius-ticket)] border border-line bg-card">
           {c.faq.items.map(([q, a]) => (
-            <details key={q} className="group px-5 py-4 sm:px-6">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-medium">
+            <details key={q} className="group px-5 sm:px-6">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
                 {q}
                 <ChevronDown className="size-5 shrink-0 text-stone transition-transform group-open:rotate-180" aria-hidden />
               </summary>
-              <p className="mt-3 text-[15px] leading-relaxed text-stone">{a}</p>
+              <p className="pb-4 text-[15px] leading-relaxed text-stone">{a}</p>
             </details>
           ))}
         </div>
@@ -551,7 +554,7 @@ export function Landing() {
             <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{c.contact.title}</h2>
             <p className="mt-4 text-[17px] leading-relaxed text-stone">{fill(c.contact.body, { name: CONTACT.name })}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row lg:flex-col xl:flex-row">
-              <a href={`tel:+91${CONTACT.phone}`} className="inline-flex h-13 items-center gap-2 rounded-2xl bg-ink px-6 py-3.5 font-medium text-white hover:bg-[#2a2a2e]">
+              <a href={`tel:+91${CONTACT.phone}`} className="inline-flex h-13 items-center justify-center gap-2 rounded-2xl bg-ink px-6 py-3.5 font-medium text-white hover:bg-[#2a2a2e]">
                 <Phone className="size-4" aria-hidden />
                 <span className="num">{fill(c.contact.call, { phone: CONTACT.display })}</span>
               </a>
@@ -559,7 +562,7 @@ export function Landing() {
                 href={waLink(hello)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-13 items-center gap-2 rounded-2xl bg-approve px-6 py-3.5 font-medium text-white hover:brightness-95"
+                className="inline-flex h-13 items-center justify-center gap-2 rounded-2xl bg-approve px-6 py-3.5 font-medium text-white hover:brightness-95"
               >
                 <MessageCircle className="size-4" aria-hidden />
                 {fill(c.contact.wa, { name: CONTACT.name })}
@@ -598,14 +601,16 @@ export function Landing() {
       </Section>
 
       <footer className="border-t border-line px-5 py-8 text-sm text-stone sm:px-8">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="mx-auto flex max-w-6xl flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
           <span className="flex items-center gap-2">
             <BarChart3 className="size-4" aria-hidden />
             {c.footer.rights}
           </span>
-          <Link href="/demo" className="hover:text-ink">{c.footer.demo}</Link>
-          <Link href="/login" className="hover:text-ink">{c.footer.signIn}</Link>
-          <span className="num ml-auto">{CONTACT.name} · {CONTACT.display}</span>
+          <span className="flex gap-4">
+            <Link href="/demo" className="inline-flex min-h-10 items-center hover:text-ink">{c.footer.demo}</Link>
+            <Link href="/login" className="inline-flex min-h-10 items-center hover:text-ink">{c.footer.signIn}</Link>
+          </span>
+          <span className="num sm:ml-auto">{CONTACT.name} · {CONTACT.display}</span>
         </div>
       </footer>
     </div>
