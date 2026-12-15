@@ -9,7 +9,7 @@ import { ServiceWorkerRegister } from "@/components/sw-register";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AccessBlocked } from "@/components/admin/access-blocked";
 
-export const metadata: Metadata = { title: "Counter | StampCraft" };
+export const metadata: Metadata = { title: "Counter | StampCraft", manifest: "/merchant.webmanifest" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

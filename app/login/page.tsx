@@ -4,7 +4,7 @@ import { I18nProvider } from "@/components/i18n-provider";
 import { LoginForm } from "@/components/login-form";
 import { ADMIN_LANG_COOKIE } from "@/lib/i18n";
 
-export const metadata: Metadata = { title: "Sign in | StampCraft" };
+export const metadata: Metadata = { title: "Sign in | StampCraft", manifest: "/merchant.webmanifest" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;

@@ -1,8 +1,9 @@
-import type { MetadataRoute } from "next";
+// Merchant dashboard PWA manifest. Served outside /admin so the middleware never redirects it,
+// and as a route (not app/manifest.ts) so it doesn't override the per-shop customer manifests.
+export const dynamic = "force-static";
 
-/** Merchant dashboard PWA (customers get a per-shop manifest under /s/[slug]). */
-export default function manifest(): MetadataRoute.Manifest {
-  return {
+export function GET() {
+  const manifest = {
     name: "StampCraft Merchant",
     short_name: "StampCraft",
     description: "Approve loyalty stamps and rewards at your counter",
@@ -17,4 +18,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
+  return new Response(JSON.stringify(manifest), {
+    headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=3600" },
+  });
 }
