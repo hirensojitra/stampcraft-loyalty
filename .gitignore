@@ -11,3 +11,4 @@ npm-debug.log*
 .DS_Store
 public/uploads/*
 !public/uploads/.gitkeep
+logins.local.txt
