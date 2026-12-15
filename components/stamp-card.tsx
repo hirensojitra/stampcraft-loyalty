@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { Gift } from "lucide-react";
 import { StampIcon } from "./stamp-icon";
 import { cx } from "./ui";
@@ -83,7 +84,7 @@ export function StampCard({
                 {earned ? (
                   <div
                     className={cx("stamp-seal", pressedIndex === n && "stamp-press")}
-                    style={{ ["--seal-rot" as string]: rot }}
+                    style={{ ["--seal-rot" as string]: rot } as CSSProperties}
                   >
                     <StampIcon name={offer.stampIcon} className="size-[42%]" strokeWidth={2} />
                   </div>

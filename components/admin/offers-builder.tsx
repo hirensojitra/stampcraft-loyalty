@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { ApiError, api, uploadImage } from "@/lib/api-client";
@@ -226,7 +227,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
             {offers.map((o) => (
               <li key={o.id} className={cx("ticket p-5", !o.isActive && "opacity-70")}>
                 <div className="flex items-start gap-4">
-                  <span className="stamp-seal size-12 shrink-0" style={{ ["--seal-rot" as string]: "-8deg" }}>
+                  <span className="stamp-seal size-12 shrink-0" style={{ ["--seal-rot" as string]: "-8deg" } as CSSProperties}>
                     <StampIcon name={o.stampIcon} className="size-5" strokeWidth={2} />
                   </span>
                   <div className="min-w-0 flex-1">
