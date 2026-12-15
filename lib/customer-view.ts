@@ -38,7 +38,7 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     cards: {},
     pending: {},
     cooldowns: {},
-    devMock: showDevMockBanner(),
+    devMock: await showDevMockBanner(),
   };
 
   if (!session) return view;

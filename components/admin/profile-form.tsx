@@ -1,13 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Crosshair, ImagePlus } from "lucide-react";
+import { Crosshair, ImagePlus, MessageCircle } from "lucide-react";
 import { ApiError, api, uploadImage } from "@/lib/api-client";
 import { accentStyle } from "@/lib/color";
 import type { DictKey } from "@/lib/i18n";
 import { WEEK_DAYS, type DayHours, type OpeningHours, type PublicShop, type SocialLinks } from "@/lib/types";
 import { useI18n } from "../i18n-provider";
-import { Button, Field, Input, Notice, Textarea, cx, useToast } from "../ui";
+import type { OwnerWhatsAppView } from "@/lib/whatsapp-owner";
+import { Button, Field, Input, Notice, Switch, Textarea, cx, useToast } from "../ui";
 import { AccentPicker } from "./accent-picker";
 import { StandeeGenerator } from "./standee";
 
@@ -29,7 +30,15 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function ProfileForm({ initialShop, appUrl }: { initialShop: PublicShop; appUrl: string | null }) {
+export function ProfileForm({
+  initialShop,
+  appUrl,
+  initialWhatsApp,
+}: {
+  initialShop: PublicShop;
+  appUrl: string | null;
+  initialWhatsApp: OwnerWhatsAppView;
+}) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
@@ -55,6 +64,22 @@ export function ProfileForm({ initialShop, appUrl }: { initialShop: PublicShop; 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wa, setWa] = useState(initialWhatsApp);
+  const [waSaving, setWaSaving] = useState(false);
+
+  async function toggleRewardAlerts(rewardAlertsEnabled: boolean) {
+    setWaSaving(true);
+    setWa((w) => ({ ...w, enabled: rewardAlertsEnabled }));
+    try {
+      setWa(await api<OwnerWhatsAppView>("/api/merchant/whatsapp", { method: "PATCH", body: { rewardAlertsEnabled } }));
+      toast(t("common.saved"), "success");
+    } catch (err) {
+      setWa((w) => ({ ...w, enabled: !rewardAlertsEnabled }));
+      toast(describe(err), "error");
+    } finally {
+      setWaSaving(false);
+    }
+  }
 
   const patch = (p: Partial<PublicShop>) => setShop((s) => ({ ...s, ...p }));
   const describe = (err: unknown) => (err instanceof ApiError ? (err.dictKey ? t(err.dictKey) : err.message) : t("err.generic"));
@@ -307,6 +332,34 @@ export function ProfileForm({ initialShop, appUrl }: { initialShop: PublicShop; 
           </Button>
         </div>
       </form>
+
+      <div className="mt-10">
+        <Section title={t("profile.whatsapp")}>
+          <p className={cx("flex items-start gap-2 text-[15px] text-stone", gu)}>
+            <MessageCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {t("profile.waVerify")}
+          </p>
+          {wa.testMode ? <Notice tone="warn"><span className={gu}>{t("profile.waTestMode")}</span></Notice> : null}
+          {!wa.platformRewardAlerts ? (
+            <p className={cx("text-sm text-stone", gu)}>{t("profile.waUnavailable")}</p>
+          ) : !wa.allowed ? (
+            <p className={cx("text-sm text-stone", gu)}>{t("profile.waBlocked")}</p>
+          ) : (
+            <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-card px-4 py-3">
+              <div>
+                <p className={cx("text-[15px] font-medium", gu)}>{t("profile.waAlerts")}</p>
+                <p className={cx("mt-0.5 text-sm text-stone", gu)}>{t("profile.waAlertsHint")}</p>
+                <p className={cx("num mt-1 text-sm text-stone", gu)}>
+                  {wa.limit != null
+                    ? t("profile.waUsedLimit", { n: wa.sentThisMonth, limit: wa.limit })
+                    : t("profile.waUsed", { n: wa.sentThisMonth })}
+                </p>
+              </div>
+              <Switch checked={wa.enabled} onChange={(v) => void toggleRewardAlerts(v)} label={t("profile.waAlerts")} disabled={waSaving} />
+            </div>
+          )}
+        </Section>
+      </div>
 
       <div className="mt-10">
         <Section title={t("profile.standee")}>

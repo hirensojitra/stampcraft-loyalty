@@ -18,3 +18,10 @@ export function startOfTodayInTz(timeZone: string = APP_TIMEZONE, now: Date = ne
   const localMidnightAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"));
   return new Date(localMidnightAsUtc - offsetMs);
 }
+
+/** UTC instant of local midnight on the 1st of the current month in the given IANA timezone. */
+export function startOfMonthInTz(timeZone: string = APP_TIMEZONE, now: Date = new Date()): Date {
+  const day = Number(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric" }).format(now));
+  const firstOfMonth = new Date(now.getTime() - (day - 1) * 24 * 3600 * 1000);
+  return startOfTodayInTz(timeZone, firstOfMonth);
+}

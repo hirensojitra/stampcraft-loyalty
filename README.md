@@ -59,7 +59,11 @@ Customers verify only through WhatsApp. No SMS or email is used.
 1. In [Meta for Developers](https://developers.facebook.com/), create an app with the **WhatsApp** product and add your business phone number.
 2. In WhatsApp Manager, create an **Authentication** message template (for example `stampcraft_otp`) with the **Copy code** button. Add an English (`en`) version, and a Gujarati (`gu`) one if you want Gujarati messages.
 3. Create a **System User** with `whatsapp_business_messaging` permission and generate a permanent access token.
-4. Fill in `.env`:
+4. Sign in as super admin, open **WhatsApp**, and enter the phone number ID, the access token and the template names. Use **Check connection** and **Send a test message**, then turn on **Live sending**.
+
+The access token is stored encrypted (AES-256-GCM) with a key from `SETTINGS_ENCRYPTION_KEY`, or derived from `JWT_SECRET` when that isn't set. If you change the key, enter the token again. The token is never sent back to the browser; the page shows only its last 4 characters.
+
+Until settings are saved on that page, the `WA_*` variables in `.env` apply, so existing setups keep working. The first save copies them, including the token, into the database:
 
    ```env
    WHATSAPP_MOCK_MODE=false
@@ -71,11 +75,13 @@ Customers verify only through WhatsApp. No SMS or email is used.
    WA_OTP_LANG_GU=gu
    ```
 
-The server calls `POST https://graph.facebook.com/{WA_GRAPH_VERSION}/{WA_PHONE_NUMBER_ID}/messages` with the code as the body parameter and as the copy-code button parameter. The language matches the customer's current toggle.
+The server calls `POST https://graph.facebook.com/{version}/{phone number ID}/messages` with the code as the body parameter and as the copy-code button parameter. The language matches the customer's current toggle.
 
 OTP rules (Redis): the code is stored only as a SHA-256 hash for 5 minutes. Customers can resend after 60 seconds, get up to 5 codes per hour per number, and have 3 wrong attempts before the code is voided. There is also a per-IP cap of 20 sends per hour. After a successful verification the device keeps a signed, HttpOnly, SameSite=Lax cookie for 365 days, so later scans at any StampCraft shop skip the OTP.
 
-**Reward alerts (optional).** Set `WA_SEND_REWARD_ALERTS=true` and create a Utility template named `WA_REWARD_TEMPLATE_NAME` with three body variables: customer name, reward title and shop name. It's sent when an approved stamp unlocks a milestone.
+**Reward alerts (optional).** Create a Utility template with three body variables: customer name, reward title and shop name, then turn on **Send reward alerts** on the super admin WhatsApp page. A message goes out when an approved stamp unlocks a milestone. Super admin can block alerts for a shop or set a monthly limit (gear button in the Shops table, column "WhatsApp"); owners can turn alerts off for their shop under **Shop profile › WhatsApp**. OTP codes are never limited per shop.
+
+**Usage.** Every message attempt is logged (kind, result, shop, last 4 digits of the number only) and summarised on the WhatsApp page for the current month, with recent failures and Meta's error text.
 
 ## Web Push for merchants
 

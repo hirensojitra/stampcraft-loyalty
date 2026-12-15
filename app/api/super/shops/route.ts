@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
+import { startOfMonthInTz } from "@/lib/time";
 import { nameSchema, passwordSchema, phoneSchema, slugSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -20,7 +21,7 @@ export const GET = handle(async () => {
     },
   });
 
-  const [stamps30d, redeems] = await Promise.all([
+  const [stamps30d, redeems, waMonth] = await Promise.all([
     prisma.stampRequest.groupBy({
       by: ["shopId"],
       where: { type: "STAMP", status: "APPROVED", createdAt: { gte: since } },
@@ -31,7 +32,14 @@ export const GET = handle(async () => {
       where: { type: "REDEEM", status: "APPROVED" },
       _count: { _all: true },
     }),
+    prisma.whatsAppMessage.groupBy({
+      by: ["shopId", "kind"],
+      where: { createdAt: { gte: startOfMonthInTz() }, status: { in: ["SENT", "MOCK"] }, shopId: { not: null } },
+      _count: { _all: true },
+    }),
   ]);
+  const waCount = (shopId: string, kind: "OTP" | "REWARD") =>
+    waMonth.find((r) => r.shopId === shopId && r.kind === kind)?._count._all ?? 0;
   const stampMap = new Map(stamps30d.map((s) => [s.shopId, s._count._all]));
   const redeemMap = new Map(redeems.map((s) => [s.shopId, s._count._all]));
 
@@ -48,6 +56,13 @@ export const GET = handle(async () => {
       offers: s._count.offers,
       stamps30d: stampMap.get(s.id) ?? 0,
       rewardsRedeemed: redeemMap.get(s.id) ?? 0,
+      whatsapp: {
+        rewardAlertsAllowed: s.waRewardAlertsAllowed,
+        rewardAlertsEnabled: s.waRewardAlertsEnabled,
+        monthlyLimit: s.waMonthlyLimit,
+        otpThisMonth: waCount(s.id, "OTP"),
+        rewardThisMonth: waCount(s.id, "REWARD"),
+      },
     })),
   });
 });

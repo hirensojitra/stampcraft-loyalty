@@ -30,6 +30,19 @@ enum RequestStatus {
   EXPIRED
 }
 
+enum WaMessageKind {
+  OTP
+  REWARD
+  TEST
+}
+
+enum WaMessageStatus {
+  SENT
+  MOCK
+  FAILED
+  LIMITED
+}
+
 model Shop {
   id             String   @id @default(cuid())
   slug           String   @unique
@@ -50,6 +63,13 @@ model Shop {
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
 
+  /// Set by super admin: may this shop send WhatsApp reward alerts at all?
+  waRewardAlertsAllowed Boolean @default(true)
+  /// Set by the owner: send customers a WhatsApp message when a reward unlocks
+  waRewardAlertsEnabled Boolean @default(true)
+  /// Set by super admin: reward alerts per calendar month (null = no limit)
+  waMonthlyLimit        Int?
+
   users             User[]
   offers            Offer[]
   rewards           OfferReward[]
@@ -57,6 +77,7 @@ model Shop {
   cards             CustomerCard[]
   requests          StampRequest[]
   pushSubscriptions PushSubscription[]
+  whatsappMessages  WhatsAppMessage[]
 }
 
 model User {
@@ -185,4 +206,40 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   @@index([shopId])
+}
+
+/// Platform-wide WhatsApp Business Cloud API settings, managed by super admin.
+/// One row (id "default"). While no row exists the WA_* environment variables apply.
+model WhatsAppSettings {
+  id                  String   @id @default("default")
+  mockMode            Boolean  @default(true)
+  graphVersion        String   @default("v21.0")
+  phoneNumberId       String?
+  businessAccountId   String?
+  /// AES-256-GCM ciphertext; never returned to the browser
+  accessTokenEnc      String?
+  accessTokenLast4    String?
+  otpTemplateName     String   @default("stampcraft_otp")
+  otpLangEn           String   @default("en")
+  otpLangGu           String   @default("gu")
+  rewardAlertsEnabled Boolean  @default(false)
+  rewardTemplateName  String   @default("stampcraft_reward_unlocked")
+  rewardTemplateLang  String   @default("en")
+  updatedAt           DateTime @updatedAt
+  updatedById         String?
+}
+
+/// One row per WhatsApp message attempt, for usage counts and limits. Only the last 4 digits of the number are kept.
+model WhatsAppMessage {
+  id         String          @id @default(cuid())
+  shopId     String?
+  shop       Shop?           @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  kind       WaMessageKind
+  status     WaMessageStatus
+  phoneLast4 String?
+  error      String?
+  createdAt  DateTime        @default(now())
+
+  @@index([shopId, kind, createdAt])
+  @@index([createdAt])
 }

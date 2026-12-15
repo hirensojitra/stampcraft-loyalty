@@ -217,6 +217,7 @@ export async function createCustomerRequest(args: {
 // ─── Merchant approves / declines ────────────────────────────────────────
 
 async function announceUnlocks(args: {
+  shopId: string;
   offer: OfferWithRewards;
   before: number;
   after: number;
@@ -227,6 +228,7 @@ async function announceUnlocks(args: {
   const unlocked = args.offer.rewards.filter((r) => r.stampsRequired > args.before && r.stampsRequired <= args.after);
   for (const reward of unlocked) {
     await sendRewardAlert({
+      shopId: args.shopId,
       phone: args.phone,
       customerName: args.customerName,
       rewardTitle: reward.rewardTitle,
@@ -313,6 +315,7 @@ export async function handleRequest(args: {
   if (request.type === "STAMP") {
     await startCooldown(request.customerId, request.offerId, request.shop.cooldownHours);
     void announceUnlocks({
+      shopId,
       offer: request.offer,
       before: before && before.currentStamps < request.offer.totalStamps ? before.currentStamps : 0,
       after: result.card.currentStamps,
@@ -379,6 +382,7 @@ export async function manualAward(args: {
   if (type === "STAMP") {
     await startCooldown(customerId, offerId, shop.cooldownHours);
     void announceUnlocks({
+      shopId,
       offer,
       before: before && before.currentStamps < offer.totalStamps ? before.currentStamps : 0,
       after: result.card.currentStamps,
