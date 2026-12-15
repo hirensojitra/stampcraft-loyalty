@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { HttpError, handle, json, parseBody } from "@/lib/http";
+import { requireOwner } from "@/lib/auth";
+import { toPublicShop } from "@/lib/serialize";
+import { hexColor, mediaUrl, openingHoursSchema, socialLinksSchema } from "@/lib/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const schema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    nameGu: z.string().trim().max(80).nullable(),
+    tagline: z.string().trim().max(120).nullable(),
+    logoUrl: mediaUrl,
+    address: z.string().trim().max(240).nullable(),
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
+    openingHours: openingHoursSchema,
+    socialLinks: socialLinksSchema,
+    cooldownHours: z.number().int().min(0, "Cooldown cannot be negative").max(720),
+    geofenceMeters: z.number().int().min(25, "Use at least 25 m").max(5000).nullable(),
+    themeAccent: hexColor,
+  })
+  .partial();
+
+export const GET = handle(async () => {
+  const user = await requireOwner();
+  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId } });
+  return json({ shop: toPublicShop(shop) });
+});
+
+export const PATCH = handle(async (req: Request) => {
+  const user = await requireOwner();
+  const body = await parseBody(req, schema);
+
+  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId } });
+  const lat = body.lat === undefined ? shop.lat : body.lat;
+  const lng = body.lng === undefined ? shop.lng : body.lng;
+  const geofence = body.geofenceMeters === undefined ? shop.geofenceMeters : body.geofenceMeters;
+  if (geofence && (lat == null || lng == null)) {
+    throw new HttpError(400, "Capture the shop location before turning on the geofence", "VALIDATION");
+  }
+
+  const updated = await prisma.shop.update({
+    where: { id: user.shopId },
+    data: {
+      name: body.name,
+      nameGu: body.nameGu === undefined ? undefined : body.nameGu || null,
+      tagline: body.tagline === undefined ? undefined : body.tagline || null,
+      logoUrl: body.logoUrl === undefined ? undefined : body.logoUrl || null,
+      address: body.address === undefined ? undefined : body.address || null,
+      lat: body.lat,
+      lng: body.lng,
+      openingHours: body.openingHours,
+      socialLinks: body.socialLinks,
+      cooldownHours: body.cooldownHours,
+      geofenceMeters: body.geofenceMeters,
+      themeAccent: body.themeAccent,
+    },
+  });
+  return json({ shop: toPublicShop(updated) });
+});

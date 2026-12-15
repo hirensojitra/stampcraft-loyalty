@@ -1,0 +1,63 @@
+import { prisma } from "@/lib/db";
+import { handle, json, parseBody } from "@/lib/http";
+import { requireOwner } from "@/lib/auth";
+import { createOfferSchema } from "@/lib/offer-input";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export const GET = handle(async () => {
+  const user = await requireOwner();
+  const offers = await prisma.offer.findMany({
+    where: { shopId: user.shopId },
+    include: { rewards: { orderBy: { stampsRequired: "asc" } }, _count: { select: { cards: true } } },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+  });
+  return json({
+    offers: offers.map((o) => ({
+      id: o.id,
+      title: o.title,
+      titleGu: o.titleGu,
+      description: o.description,
+      bannerUrl: o.bannerUrl,
+      totalStamps: o.totalStamps,
+      stampIcon: o.stampIcon,
+      isActive: o.isActive,
+      sortOrder: o.sortOrder,
+      cardCount: o._count.cards,
+      rewards: o.rewards.map((r) => ({
+        id: r.id,
+        stampsRequired: r.stampsRequired,
+        rewardTitle: r.rewardTitle,
+        rewardNote: r.rewardNote,
+      })),
+    })),
+  });
+});
+
+export const POST = handle(async (req: Request) => {
+  const user = await requireOwner();
+  const body = await parseBody(req, createOfferSchema);
+  const offer = await prisma.offer.create({
+    data: {
+      shopId: user.shopId,
+      title: body.title,
+      titleGu: body.titleGu || null,
+      description: body.description || null,
+      bannerUrl: body.bannerUrl || null,
+      totalStamps: body.totalStamps,
+      stampIcon: body.stampIcon,
+      isActive: body.isActive,
+      sortOrder: body.sortOrder,
+      rewards: {
+        create: body.rewards.map((r) => ({
+          shopId: user.shopId,
+          stampsRequired: r.stampsRequired,
+          rewardTitle: r.rewardTitle,
+          rewardNote: r.rewardNote || null,
+        })),
+      },
+    },
+  });
+  return json({ id: offer.id }, { status: 201 });
+});
