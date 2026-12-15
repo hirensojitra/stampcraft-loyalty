@@ -1,0 +1,286 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, LogOut, Plus } from "lucide-react";
+import { ApiError, api } from "@/lib/api-client";
+import { formatPhone } from "@/lib/phone";
+import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
+
+interface ShopRow {
+  id: string;
+  slug: string;
+  name: string;
+  nameGu: string | null;
+  isActive: boolean;
+  createdAt: string;
+  owner: { name: string; phone: string } | null;
+  customers: number;
+  offers: number;
+  stamps30d: number;
+  rewardsRedeemed: number;
+}
+
+const EMPTY = { name: "", nameGu: "", slug: "", tagline: "", ownerName: "", ownerPhone: "", ownerPassword: "" };
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/[\s-]+/g, "-")
+    .slice(0, 60);
+}
+
+export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: string }) {
+  const toast = useToast();
+  const [shops, setShops] = useState<ShopRow[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await api<{ shops: ShopRow[] }>("/api/super/shops");
+    setShops(res.shops);
+  }, []);
+
+  useEffect(() => {
+    load().catch(() => setShops([]));
+  }, [load]);
+
+  async function toggle(shop: ShopRow, isActive: boolean) {
+    setShops((list) => list?.map((s) => (s.id === shop.id ? { ...s, isActive } : s)) ?? list);
+    try {
+      await api(`/api/super/shops/${shop.id}`, { method: "PATCH", body: { isActive } });
+      toast(isActive ? `${shop.name} is live` : `${shop.name} paused`, "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Could not update the shop", "error");
+      void load();
+    }
+  }
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/super/shops", { body: form });
+      toast(`${form.name} created`, "success");
+      setOpen(false);
+      setForm(EMPTY);
+      setSlugTouched(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not create the shop");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    window.location.href = "/login";
+  }
+
+  const totals = (shops ?? []).reduce(
+    (acc, s) => ({
+      shops: acc.shops + 1,
+      active: acc.active + (s.isActive ? 1 : 0),
+      customers: acc.customers + s.customers,
+      stamps: acc.stamps + s.stamps30d,
+    }),
+    { shops: 0, active: 0, customers: 0, stamps: 0 },
+  );
+
+  return (
+    <div className="min-h-dvh">
+      <header className="border-b border-line">
+        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 sm:px-6">
+          <div className="flex-1">
+            <p className="text-[17px] font-semibold">StampCraft tenants</p>
+            <p className="text-xs text-stone">{adminName}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            aria-label="Sign out"
+            className="inline-flex size-11 items-center justify-center rounded-full text-stone hover:bg-black/[0.04] hover:text-ink"
+          >
+            <LogOut className="size-5" aria-hidden />
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Shops</h1>
+          <Button onClick={() => setOpen(true)}>
+            <Plus className="size-4" aria-hidden />
+            New shop
+          </Button>
+        </div>
+
+        <dl className="mt-6 grid grid-cols-2 overflow-hidden rounded-[var(--radius-ticket)] border border-line bg-card md:grid-cols-4">
+          {[
+            ["Shops", totals.shops],
+            ["Active", totals.active],
+            ["Customers", totals.customers],
+            ["Stamps, last 30 days", totals.stamps],
+          ].map(([label, value], i) => (
+            <div
+              key={label}
+              className={cx(
+                "px-5 py-4",
+                i % 2 === 1 && "border-l border-line",
+                i >= 2 && "border-t border-line md:border-t-0",
+                i === 2 && "md:border-l",
+              )}
+            >
+              <dt className="text-sm text-stone">{label}</dt>
+              <dd className="num mt-1 text-[26px] font-semibold leading-none">{Number(value).toLocaleString("en-IN")}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-6 overflow-x-auto rounded-[var(--radius-ticket)] border border-line bg-card">
+          <table className="w-full min-w-[820px] border-collapse text-left text-[15px]">
+            <thead>
+              <tr className="border-b border-line text-sm text-stone">
+                <th scope="col" className="px-5 py-3 font-medium">Shop</th>
+                <th scope="col" className="px-5 py-3 font-medium">Owner</th>
+                <th scope="col" className="px-5 py-3 text-right font-medium">Customers</th>
+                <th scope="col" className="px-5 py-3 text-right font-medium">Stamps (30d)</th>
+                <th scope="col" className="px-5 py-3 text-right font-medium">Redeemed</th>
+                <th scope="col" className="px-5 py-3 font-medium">Live</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shops === null ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-stone">
+                    Loading…
+                  </td>
+                </tr>
+              ) : shops.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-12 text-center text-stone">
+                    No shops yet. Create the first tenant to hand an owner their login.
+                  </td>
+                </tr>
+              ) : (
+                shops.map((s) => (
+                  <tr key={s.id} className={cx("border-b border-line last:border-0", !s.isActive && "text-stone")}>
+                    <td className="px-5 py-3">
+                      <p className="font-medium text-ink">{s.name}</p>
+                      <a
+                        href={`/s/${s.slug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-0.5 inline-flex items-center gap-1 text-sm text-stone hover:text-ink"
+                      >
+                        /s/{s.slug}
+                        <ExternalLink className="size-3.5" aria-hidden />
+                      </a>
+                    </td>
+                    <td className="px-5 py-3">
+                      {s.owner ? (
+                        <>
+                          <p>{s.owner.name}</p>
+                          <p className="num text-sm text-stone">{formatPhone(s.owner.phone)}</p>
+                        </>
+                      ) : (
+                        <span className="text-muted">None</span>
+                      )}
+                    </td>
+                    <td className="num px-5 py-3 text-right">{s.customers.toLocaleString("en-IN")}</td>
+                    <td className="num px-5 py-3 text-right">{s.stamps30d.toLocaleString("en-IN")}</td>
+                    <td className="num px-5 py-3 text-right">{s.rewardsRedeemed.toLocaleString("en-IN")}</td>
+                    <td className="px-5 py-3">
+                      <Switch checked={s.isActive} onChange={(v) => void toggle(s, v)} label={`${s.name} active`} />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <Sheet open={open} onClose={() => setOpen(false)} title="New shop">
+        <form onSubmit={create} className="flex max-h-[70dvh] flex-col gap-4 overflow-y-auto pb-1">
+          <Field label="Shop name">
+            {(id) => (
+              <Input
+                id={id}
+                value={form.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setForm((f) => ({ ...f, name, slug: slugTouched ? f.slug : slugify(name) }));
+                }}
+                required
+                minLength={2}
+              />
+            )}
+          </Field>
+          <Field label="Shop name (Gujarati)" optional="optional">
+            {(id) => <Input id={id} value={form.nameGu} onChange={(e) => setForm({ ...form, nameGu: e.target.value })} className="font-gu" />}
+          </Field>
+          <Field label="Customer link" hint={`${appUrl || ""}/s/${form.slug || "your-shop"}`}>
+            {(id) => (
+              <Input
+                id={id}
+                value={form.slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setForm({ ...form, slug: slugify(e.target.value) });
+                }}
+                required
+                minLength={3}
+              />
+            )}
+          </Field>
+          <Field label="Tagline" optional="optional">
+            {(id) => <Input id={id} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} />}
+          </Field>
+          <div className="border-t border-line pt-4">
+            <p className="text-sm font-medium">Owner login</p>
+          </div>
+          <Field label="Owner name">
+            {(id) => <Input id={id} value={form.ownerName} onChange={(e) => setForm({ ...form, ownerName: e.target.value })} required />}
+          </Field>
+          <Field label="Owner mobile number">
+            {(id) => (
+              <Input
+                id={id}
+                value={form.ownerPhone}
+                onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
+                inputMode="tel"
+                className="num"
+                required
+              />
+            )}
+          </Field>
+          <Field label="Temporary password" hint="At least 8 characters. Share it with the owner privately.">
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                autoComplete="new-password"
+                value={form.ownerPassword}
+                onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })}
+                required
+                minLength={8}
+              />
+            )}
+          </Field>
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <Button type="submit" size="lg" loading={busy}>
+            Create shop
+          </Button>
+        </form>
+      </Sheet>
+    </div>
+  );
+}

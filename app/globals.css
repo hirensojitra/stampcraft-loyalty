@@ -55,74 +55,76 @@ body {
   border-radius: 6px;
 }
 
-/* ─── Ticket ─────────────────────────────────────────────────────────── */
+@layer components {
+  /* ─── Ticket ─────────────────────────────────────────────────────────── */
 
-.ticket {
-  position: relative;
-  background: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-ticket);
-}
+  .ticket {
+    position: relative;
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-ticket);
+  }
 
-/* Perforated tear line with side notches cut into the paper. */
-.ticket-perforation {
-  position: relative;
-  height: 0;
-  border-top: 1.5px dashed var(--color-line-strong);
-  margin: 0 18px;
-}
-.ticket-perforation::before,
-.ticket-perforation::after {
-  content: "";
-  position: absolute;
-  top: -11px;
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background: var(--color-paper);
-  border: 1px solid var(--color-line);
-}
-.ticket-perforation::before {
-  left: -30px;
-  clip-path: inset(0 0 0 50%);
-}
-.ticket-perforation::after {
-  right: -30px;
-  clip-path: inset(0 50% 0 0);
-}
+  /* Perforated tear line with side notches cut into the paper. */
+  .ticket-perforation {
+    position: relative;
+    height: 0;
+    border-top: 1.5px dashed var(--color-line-strong);
+    margin: 0 18px;
+  }
+  .ticket-perforation::before,
+  .ticket-perforation::after {
+    content: "";
+    position: absolute;
+    top: -11px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--color-paper);
+    border: 1px solid var(--color-line);
+  }
+  .ticket-perforation::before {
+    left: -30px;
+    clip-path: inset(0 0 0 50%);
+  }
+  .ticket-perforation::after {
+    right: -30px;
+    clip-path: inset(0 50% 0 0);
+  }
 
-/* Empty slot: a dashed ring waiting for ink. */
-.stamp-slot {
-  aspect-ratio: 1;
-  border-radius: 999px;
-  border: 1.5px dashed var(--color-line-strong);
-  display: grid;
-  place-items: center;
-  color: var(--color-muted);
-  position: relative;
-}
+  /* Empty slot: a dashed ring waiting for ink. */
+  .stamp-slot {
+    aspect-ratio: 1;
+    border-radius: 999px;
+    border: 1.5px dashed var(--color-line-strong);
+    display: grid;
+    place-items: center;
+    color: var(--color-muted);
+    position: relative;
+  }
 
-/* Earned seal: inked ring, slight rotation, uneven ink via a soft inner edge. */
-.stamp-seal {
-  aspect-ratio: 1;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  border: 2.5px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4.5px color-mix(in srgb, var(--accent) 55%, transparent);
-  transform: rotate(var(--seal-rot, -9deg));
-  position: relative;
-}
-.stamp-seal::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 42%);
-  mix-blend-mode: screen;
-  pointer-events: none;
+  /* Earned seal: inked ring, slight rotation, uneven ink via a soft inner edge. */
+  .stamp-seal {
+    aspect-ratio: 1;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    border: 2.5px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4.5px color-mix(in srgb, var(--accent) 55%, transparent);
+    transform: rotate(var(--seal-rot, -9deg));
+    position: relative;
+  }
+  .stamp-seal::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 42%);
+    mix-blend-mode: screen;
+    pointer-events: none;
+  }
 }
 
 .stamp-press {

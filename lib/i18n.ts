@@ -263,6 +263,7 @@ const en = {
   "staff.name": "Name",
   "staff.phone": "Mobile number (used to sign in)",
   "staff.password": "Password",
+  "staff.passwordHint": "At least 8 characters",
   "staff.owner": "Owner",
   "staff.member": "Staff",
   "staff.disable": "Disable",
@@ -271,6 +272,16 @@ const en = {
   "staff.added": "Staff member added",
   "staff.updated": "Staff updated",
   "staff.empty": "No staff yet. Add someone who works the counter.",
+  // Login
+  "login.title": "Sign in to your counter",
+  "login.subtitle": "For shop owners and staff.",
+  "login.phone": "Mobile number",
+  "login.password": "Password",
+  "login.submit": "Sign in",
+  "login.BAD_CREDENTIALS": "Phone number or password is incorrect.",
+  "login.DISABLED": "This account has been disabled. Ask the shop owner.",
+  "access.title": "Access unavailable",
+  "access.body": "This account or shop is disabled. Sign out and contact the shop owner or StampCraft support.",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -525,6 +536,7 @@ const gu: Record<DictKey, string> = {
   "staff.name": "નામ",
   "staff.phone": "મોબાઇલ નંબર (લૉગિન માટે)",
   "staff.password": "પાસવર્ડ",
+  "staff.passwordHint": "ઓછામાં ઓછા 8 અક્ષર",
   "staff.owner": "માલિક",
   "staff.member": "સ્ટાફ",
   "staff.disable": "બંધ કરો",
@@ -533,6 +545,15 @@ const gu: Record<DictKey, string> = {
   "staff.added": "સ્ટાફ ઉમેરાયો",
   "staff.updated": "સ્ટાફ સુધારાયો",
   "staff.empty": "હજી કોઈ સ્ટાફ નથી. કાઉન્ટર સંભાળનારને ઉમેરો.",
+  "login.title": "કાઉન્ટરમાં સાઇન ઇન કરો",
+  "login.subtitle": "દુકાન માલિક અને સ્ટાફ માટે.",
+  "login.phone": "મોબાઇલ નંબર",
+  "login.password": "પાસવર્ડ",
+  "login.submit": "સાઇન ઇન",
+  "login.BAD_CREDENTIALS": "મોબાઇલ નંબર અથવા પાસવર્ડ ખોટો છે.",
+  "login.DISABLED": "આ એકાઉન્ટ બંધ છે. દુકાન માલિકને પૂછો.",
+  "access.title": "ઍક્સેસ ઉપલબ્ધ નથી",
+  "access.body": "આ એકાઉન્ટ અથવા દુકાન બંધ છે. સાઇન આઉટ કરી દુકાન માલિક અથવા StampCraft સપોર્ટનો સંપર્ક કરો.",
 };
 
 export type Lang = "en" | "gu";
