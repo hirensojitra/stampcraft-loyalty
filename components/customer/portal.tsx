@@ -1,0 +1,316 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Star } from "lucide-react";
+import { ApiError, api, formatDuration } from "@/lib/api-client";
+import { accentStyle } from "@/lib/color";
+import type { CustomerView, PublicOffer, RealtimeEvent, RequestType } from "@/lib/types";
+import { LangToggle, useI18n } from "../i18n-provider";
+import { StampCard } from "../stamp-card";
+import { Button, Notice, Sheet, cx, useNow, useToast } from "../ui";
+import { ShopFooter } from "./shop-footer";
+import { VerifyForm } from "./verify-form";
+
+type UntilMap = Record<string, number>;
+
+const toUntil = (cooldowns: Record<string, number>): UntilMap =>
+  Object.fromEntries(Object.entries(cooldowns).map(([k, s]) => [k, Date.now() + s * 1000]));
+
+function getCoords(): Promise<{ lat: number; lng: number; accuracy: number }> {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) {
+      reject(new ApiError(0, "Location unavailable", "LOCATION_REQUIRED"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) }),
+      () => reject(new ApiError(0, "Location denied", "LOCATION_REQUIRED")),
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
+    );
+  });
+}
+
+export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const now = useNow(1000);
+
+  const [view, setView] = useState(initialView);
+  const [cooldownUntil, setCooldownUntil] = useState<UntilMap>(() => toUntil(initialView.cooldowns));
+  const [busy, setBusy] = useState<{ offerId: string; locating: boolean } | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewShown = useRef(false);
+  const refreshing = useRef(false);
+
+  const { shop } = view;
+  const gu = lang === "gu" ? "font-gu" : "";
+  const shopName = lang === "gu" && shop.nameGu ? shop.nameGu : shop.name;
+  const verified = Boolean(view.customer);
+
+  const applyView = useCallback((next: CustomerView) => {
+    setView(next);
+    setCooldownUntil(toUntil(next.cooldowns));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      applyView(await api<CustomerView>(`/api/public/shops/${shop.slug}`));
+    } catch {
+      /* keep the current view; SSE reconnect will retry */
+    } finally {
+      refreshing.current = false;
+    }
+  }, [applyView, shop.slug]);
+
+  const describe = useCallback(
+    (err: unknown) => (err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic")),
+    [t],
+  );
+
+  // ─── Live updates ──────────────────────────────────────────────────────
+  const onEvent = useRef<(e: RealtimeEvent) => void>(() => undefined);
+  onEvent.current = (event) => {
+    if (event.type === "ready") {
+      void refresh();
+      return;
+    }
+    if (event.type !== "request.updated" || event.shopId !== shop.id) return;
+
+    setView((v) => {
+      const pending = { ...v.pending };
+      if (pending[event.offerId]?.id === event.requestId || event.status === "APPROVED") delete pending[event.offerId];
+      const cards = event.card ? { ...v.cards, [event.offerId]: event.card } : v.cards;
+      const customer =
+        v.customer && event.status === "APPROVED" && event.requestType === "STAMP"
+          ? { ...v.customer, totalVisits: v.customer.totalVisits + 1 }
+          : v.customer;
+      return { ...v, pending, cards, customer };
+    });
+
+    if (event.status === "APPROVED" && event.requestType === "STAMP") {
+      if (shop.cooldownHours > 0) {
+        setCooldownUntil((c) => ({ ...c, [event.offerId]: Date.now() + shop.cooldownHours * 3600 * 1000 }));
+      }
+      if (event.card) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
+      if ("vibrate" in navigator) navigator.vibrate?.([30, 40, 60]);
+      toast(t("card.approved"), "success");
+      if (shop.socialLinks.googleReview && !reviewShown.current) {
+        reviewShown.current = true;
+        setTimeout(() => setReviewOpen(true), 1400);
+      }
+    } else if (event.status === "APPROVED") {
+      toast(t("card.redeemApproved", { reward: event.rewardTitle ?? "" }), "success");
+    } else if (event.status === "DECLINED") {
+      toast(t("card.declined"), "error");
+    } else if (event.status === "EXPIRED") {
+      toast(t("card.expired"));
+    }
+  };
+
+  useEffect(() => {
+    if (!verified) return;
+    const es = new EventSource("/api/public/stream");
+    es.onmessage = (msg) => {
+      try {
+        onEvent.current(JSON.parse(msg.data) as RealtimeEvent);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+    return () => es.close();
+  }, [verified]);
+
+  // Fallback: if a pending request passes its expiry without an event, re-sync.
+  useEffect(() => {
+    const overdue = Object.values(view.pending).some((p) => new Date(p.expiresAt).getTime() + 3000 < now);
+    if (overdue) void refresh();
+  }, [now, view.pending, refresh]);
+
+  // ─── Actions ───────────────────────────────────────────────────────────
+  async function submit(offer: PublicOffer, type: RequestType, rewardId?: string) {
+    setErrors((e) => ({ ...e, [offer.id]: "" }));
+    const needsLocation = Boolean(shop.geofenceMeters && shop.lat != null && shop.lng != null);
+    setBusy({ offerId: offer.id, locating: needsLocation });
+    try {
+      const coords = needsLocation ? await getCoords() : null;
+      setBusy({ offerId: offer.id, locating: false });
+      const res = await api<{ view: CustomerView }>(`/api/public/shops/${shop.slug}/requests`, {
+        body: { offerId: offer.id, type, rewardId: rewardId ?? null, coords },
+      });
+      applyView(res.view);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "UNVERIFIED") {
+        setView((v) => ({ ...v, customer: null, cards: {}, pending: {}, cooldowns: {} }));
+        return;
+      }
+      if (err instanceof ApiError && err.code === "COOLDOWN" && typeof err.data.retryAfter === "number") {
+        const retryAfter = err.data.retryAfter;
+        setCooldownUntil((c) => ({ ...c, [offer.id]: Date.now() + retryAfter * 1000 }));
+      }
+      setErrors((e) => ({ ...e, [offer.id]: describe(err) }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function forgetMe() {
+    await api("/api/public/session", { method: "DELETE" }).catch(() => undefined);
+    setView((v) => ({ ...v, customer: null, cards: {}, pending: {}, cooldowns: {} }));
+  }
+
+  // ─── Render ────────────────────────────────────────────────────────────
+  return (
+    <div style={accentStyle(shop.themeAccent)} className="min-h-dvh">
+      {view.devMock ? (
+        <div className="border-b border-[#efdcb8] bg-warn-soft px-4 py-2 text-center text-xs text-[#7a4a0c]">{t("dev.mock")}</div>
+      ) : null}
+
+      <div className="mx-auto w-full max-w-md px-5 pb-10 pt-5">
+        <header className="flex items-center gap-3.5">
+          {shop.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={shop.logoUrl} alt="" className="size-12 shrink-0 rounded-full border border-line bg-card object-cover" />
+          ) : (
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-semibold text-accent-ink">
+              {shop.name.charAt(0)}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className={cx("truncate text-[19px] font-semibold leading-tight", lang === "gu" && shop.nameGu && "font-gu")}>
+              {shopName}
+            </h1>
+            {shop.tagline ? <p className="mt-0.5 truncate text-sm text-stone">{shop.tagline}</p> : null}
+          </div>
+          <LangToggle />
+        </header>
+
+        <main className="mt-7">
+          {!verified ? (
+            <div className="ticket px-5 py-6">
+              <VerifyForm slug={shop.slug} onVerified={applyView} />
+            </div>
+          ) : (
+            <>
+              <div className="mb-4 flex items-baseline justify-between gap-3">
+                <p className={cx("text-[15px] text-stone", gu)}>
+                  <span className="font-medium text-ink">{t("card.hello", { name: view.customer!.name })}</span>
+                  {view.customer!.totalVisits > 0 ? (
+                    <span className="num ml-2 text-sm">{t("card.visits", { n: view.customer!.totalVisits })}</span>
+                  ) : null}
+                </p>
+                <button type="button" onClick={() => void forgetMe()} className={cx("h-11 text-sm text-stone underline-offset-4 hover:underline", gu)}>
+                  {t("card.notYou")}
+                </button>
+              </div>
+
+              {view.offers.length === 0 ? (
+                <Notice className={gu}>{t("card.noOffers")}</Notice>
+              ) : (
+                <div className="flex flex-col gap-6">
+                  {view.offers.map((offer) => {
+                    const card = view.cards[offer.id] ?? null;
+                    const pending = view.pending[offer.id];
+                    const stamps = card?.currentStamps ?? 0;
+                    const readyReward = offer.rewards.some(
+                      (r) => stamps >= r.stampsRequired && !card?.redeemedRewardIds.includes(r.id),
+                    );
+                    const blockedFull = stamps >= offer.totalStamps && readyReward;
+                    const cooldownLeft = Math.max(0, Math.ceil(((cooldownUntil[offer.id] ?? 0) - now) / 1000));
+                    const isBusy = busy?.offerId === offer.id;
+                    const pendingLeft = pending ? Math.max(0, Math.ceil((new Date(pending.expiresAt).getTime() - now) / 1000)) : 0;
+
+                    return (
+                      <StampCard
+                        key={offer.id}
+                        offer={offer}
+                        card={card}
+                        pressedIndex={pressed?.offerId === offer.id ? pressed.index : null}
+                        renderRewardAction={(reward, state) => {
+                          if (state !== "ready") return null;
+                          if (pending?.type === "REDEEM" && pending.rewardId === reward.id) {
+                            return <span className="ink-pulse mr-3" aria-label={t("card.redeemWaiting")} />;
+                          }
+                          return (
+                            <Button
+                              size="sm"
+                              variant="accent"
+                              disabled={Boolean(pending) || isBusy}
+                              onClick={() => void submit(offer, "REDEEM", reward.id)}
+                              className="h-11 px-4"
+                            >
+                              <span className={gu}>{t("card.redeem")}</span>
+                            </Button>
+                          );
+                        }}
+                      >
+                        {pending?.type === "STAMP" ? (
+                          <div className="rounded-xl border border-line bg-paper px-4 py-4" role="status">
+                            <div className="flex items-center gap-3">
+                              <span className="ink-pulse" aria-hidden />
+                              <p className={cx("text-[15px] font-medium", gu)}>{t("card.waiting")}</p>
+                            </div>
+                            <p className={cx("mt-1.5 pl-[22px] text-sm text-stone", gu)}>
+                              {t("card.waitingHint", { time: formatDuration(pendingLeft) })}
+                            </p>
+                          </div>
+                        ) : pending?.type === "REDEEM" ? (
+                          <div className="flex items-center gap-3 rounded-xl border border-line bg-paper px-4 py-4" role="status">
+                            <span className="ink-pulse" aria-hidden />
+                            <p className={cx("text-[15px] font-medium", gu)}>{t("card.redeemWaiting")}</p>
+                          </div>
+                        ) : blockedFull ? (
+                          <Notice className={gu}>{t("card.full")}</Notice>
+                        ) : cooldownLeft > 0 ? (
+                          <Button size="lg" variant="secondary" block disabled>
+                            <span className={cx("num", gu)}>{t("card.cooldown", { time: formatDuration(cooldownLeft) })}</span>
+                          </Button>
+                        ) : (
+                          <Button size="lg" variant="accent" block loading={isBusy} onClick={() => void submit(offer, "STAMP")}>
+                            <span className={gu}>
+                              {isBusy ? (busy?.locating ? t("card.location") : t("card.claiming")) : t("card.claim")}
+                            </span>
+                          </Button>
+                        )}
+                        {errors[offer.id] ? (
+                          <Notice tone="error" className={cx("mt-3", gu)}>
+                            {errors[offer.id]}
+                          </Notice>
+                        ) : null}
+                      </StampCard>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </main>
+
+        <ShopFooter shop={shop} />
+      </div>
+
+      <Sheet open={reviewOpen} onClose={() => setReviewOpen(false)} title={t("review.title")} closeLabel={t("common.close")}>
+        <p className={cx("text-[15px] leading-relaxed text-stone", gu)}>{t("review.body", { shop: shopName })}</p>
+        <div className="mt-6 flex flex-col gap-2">
+          <a
+            href={shop.socialLinks.googleReview}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setReviewOpen(false)}
+            className="inline-flex h-14 items-center justify-center gap-2 rounded-2xl bg-accent px-6 text-base font-medium text-accent-ink"
+          >
+            <Star className="size-5" aria-hidden />
+            <span className={gu}>{t("review.cta")}</span>
+          </a>
+          <Button variant="ghost" size="lg" block onClick={() => setReviewOpen(false)}>
+            <span className={gu}>{t("review.later")}</span>
+          </Button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}
+
