@@ -1,0 +1,1 @@
+# stampcraft-loyalty
