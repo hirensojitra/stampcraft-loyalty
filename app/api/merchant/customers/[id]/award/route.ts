@@ -17,7 +17,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const { id } = await ctx.params;
   const user = await requireOwner();
   const body = await parseBody(req, schema);
-  const card = await manualAward({
+  const { card, requestId } = await manualAward({
     shopId: user.shopId,
     userId: user.userId,
     customerId: id,
@@ -27,5 +27,5 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
     billAmount: body.billAmount ?? null,
     note: body.note ?? null,
   });
-  return json({ card });
+  return json({ card, requestId });
 });

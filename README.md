@@ -31,7 +31,7 @@ Open:
 
 If `docker compose` says a port is already allocated, set `POSTGRES_PORT` (or `REDIS_PORT`) in `.env` to a free port such as `5433`, and use the same port in `DATABASE_URL` (or `REDIS_URL`).
 
-With `WHATSAPP_MOCK_MODE=true`, the OTP is printed in the terminal running `npm run dev`, and the customer page shows a small dev banner. Change the seeded passwords before going live: `npx tsx scripts/set-password.ts <mobile number>` asks for a new one (hidden input) and clears that number's failed sign-in counter. To add a login, run `npx tsx scripts/add-user.ts <mobile> <super-admin|owner|staff> "<name>" [shop-slug]`; it sets a random temporary password and saves it to `logins.local.txt` (git-ignored) instead of printing it.
+With `WHATSAPP_MOCK_MODE=true`, the OTP is printed in the terminal running `npm run dev`, and the customer page shows a small dev banner. Change the seeded passwords before going live. A super admin does this in `/super-admin` → **People**: add owners, staff or other super admins, reset passwords (typed, or generated and shown once), move someone to another shop, or disable them. A new password, role change or disable signs that person out on every device. From the command line, `npx tsx scripts/set-password.ts <mobile number>` asks for a new password (hidden input) and clears that number's failed sign-in counter, and `npx tsx scripts/add-user.ts <mobile> <super-admin|owner|staff> "<name>" [shop-slug]` sets a random temporary password and saves it to `logins.local.txt` (git-ignored) instead of printing it.
 
 To try the full loop, open the customer page on your phone (same network, use your machine's IP in `APP_URL`) and the queue on your laptop. Tap **Claim visit stamp** and accept it in the queue.
 
@@ -91,10 +91,13 @@ npm run vapid   # prints a public/private key pair
 
 Put the keys in `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, then rebuild. On `/admin`, tap **Turn on alerts**. On iPhone, Web Push works only after the dashboard is added to the Home Screen (iOS 16.4+). The service worker registers in production builds; in `npm run dev`, append `?sw=1` to the URL to register it.
 
+On Android and desktop Chrome, each request alert has **Accept** and **Decline** buttons, so a request can be handled without opening the dashboard. The alert then turns into "Stamped · name" with an **Undo** button for 30 seconds. iPhone alerts have no buttons; tapping one opens the queue.
+
 ## How stamps work
 
 - **Claim:** the customer taps **Claim visit stamp**, which creates a `PENDING` request that expires after 10 minutes. The merchant queue receives it through Redis Pub/Sub and SSE.
-- **Approve:** the request is claimed atomically (`PENDING → APPROVED`) inside a Prisma transaction that also updates the card and visit count. The customer's screen gets the update instantly and plays the stamp animation, then offers the Google review prompt if a review link is set.
+- **Approve:** the request is claimed atomically (`PENDING → APPROVED`) inside a Prisma transaction that also updates the card and visit count. The customer's screen gets the update instantly and plays the stamp animation. If the shop has a Google review link, the customer is asked for a review at most once every 30 days, and never again after tapping **Write a review**.
+- **Undo and reverse:** for a minute after Accept, Decline or a counter entry, whoever did it can undo it from the toast, the alert or **Today at the counter**. A request undone in time goes back to the queue; a counter entry is reversed. Later the same day, the owner can **Reverse** an accepted stamp or reward given by mistake (staff cannot). Reversing restores the card exactly, or takes off just that stamp or reward if the card changed since, and refuses once the card has started a new round. WhatsApp reward alerts wait a minute so an undone stamp never sends one.
 - **Cooldown:** after an approved stamp, Redis blocks new stamp claims for that customer and offer for `cooldownHours` (default 12).
 - **Geofence (optional):** if the shop sets `geofenceMeters` and a location, the browser's location is checked with the Haversine formula, allowing up to 100 m of GPS accuracy.
 - **Milestones:** each reward is claimable once per card cycle. Redeeming the reward at the full stamp count (for example 5 of 5) resets the card and adds to `completedCycles`. Earlier milestones (for example 3 of 5) are marked used, and stamps keep counting. A full card with an unclaimed reward must be redeemed before more stamps are added.
@@ -104,9 +107,9 @@ Put the keys in `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, then reb
 
 | Role | Can do |
 | --- | --- |
-| `SUPER_ADMIN` | Create shops and owners, pause or resume shops, see metrics |
+| `SUPER_ADMIN` | Create, edit, pause or resume shops; manage every login (People); WhatsApp settings; metrics |
 | `SHOP_OWNER` | Everything in `/admin` for their shop |
-| `STAFF` | Live queue only: accept or decline. No CRM, export or settings |
+| `STAFF` | Live queue only: accept or decline, and undo their own for a minute. No CRM, export or settings |
 
 Tenant isolation: every tenant table carries `shopId`. Authenticated routes take `shopId` from the session and re-check the user and shop in the database on every request, so disabling a user or shop takes effect immediately.
 

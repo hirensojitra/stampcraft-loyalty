@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
+import { HttpError } from "@/lib/http";
 import { requireShopUser } from "@/lib/auth";
 import { ADMIN_LANG_COOKIE } from "@/lib/i18n";
 import { I18nProvider } from "@/components/i18n-provider";
@@ -28,8 +29,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {children}
       </AdminShell>
     );
-  } catch {
-    content = <AccessBlocked />;
+  } catch (err) {
+    content = <AccessBlocked reason={err instanceof HttpError && err.code === "SESSION_ENDED" ? "session" : undefined} />;
   }
 
   return (

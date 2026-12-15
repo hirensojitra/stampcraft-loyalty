@@ -9,6 +9,7 @@ import { useI18n } from "../i18n-provider";
 import { Button, Notice, cx, useNow, useToast } from "../ui";
 import { playChime, unlockAudio } from "./chime";
 import { PushToggle } from "./push-toggle";
+import { RecentActivity } from "./recent-activity";
 
 type Conn = "connecting" | "live" | "reconnecting";
 const SOUND_KEY = "sc_queue_sound";
@@ -25,6 +26,9 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
   const [sound, setSound] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, { bill: string; note: string }>>({});
   const [working, setWorking] = useState<Record<string, "approve" | "decline">>({});
+  /** Bumped whenever something is handled, so the activity list reloads. */
+  const [activityVersion, setActivityVersion] = useState(0);
+  const bumpActivity = useCallback(() => setActivityVersion((v) => v + 1), []);
   const soundRef = useRef(sound);
   soundRef.current = sound;
 
@@ -59,12 +63,18 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
     }
     if (event.type === "request.created") {
       setItems((list) => (list.some((i) => i.id === event.request.id) ? list : [...list, event.request]));
+      if (event.requeued) {
+        // An undo put it back: no chime, but the activity list changed.
+        bumpActivity();
+        return;
+      }
       if (soundRef.current) playChime();
       if (document.hidden) document.title = `• ${t("queue.newRequest", { name: event.request.customer.name })}`;
       return;
     }
     if (event.type === "request.updated" && event.status !== "PENDING") {
       setItems((list) => list.filter((i) => i.id !== event.requestId));
+      bumpActivity();
     }
   };
 
@@ -112,8 +122,15 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
         body: { action, billAmount: Number.isFinite(bill) ? bill : null, note: draft.note.trim() || null },
       });
       setItems((list) => list.filter((i) => i.id !== item.id));
-      if (action === "decline") toast(t("queue.declinedToast"));
-      else toast(t(item.type === "STAMP" ? "queue.approvedToast" : "queue.redeemedToast", { name: item.customer.name }), "success");
+      bumpActivity();
+      const undoAction = { action: { label: t("queue.undo"), onClick: () => void undo(item) }, duration: 10_000 };
+      if (action === "decline") toast(t("queue.declinedToast"), "neutral", undoAction);
+      else
+        toast(
+          t(item.type === "STAMP" ? "queue.approvedToast" : "queue.redeemedToast", { name: item.customer.name }),
+          "success",
+          undoAction,
+        );
     } catch (err) {
       toast(err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic"), "error");
       void load();
@@ -123,6 +140,23 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
         delete next[item.id];
         return next;
       });
+    }
+  }
+
+  /** Undo right after a wrong tap: the request goes back to the queue (or is reversed if it timed out). */
+  async function undo(item: QueueItem) {
+    try {
+      const res = await api<{ status: "PENDING" | "REVERSED" }>(`/api/merchant/requests/${item.id}/undo`, { body: {} });
+      if (res.status === "PENDING") {
+        setItems((list) => (list.some((i) => i.id === item.id) ? list : [...list, item]));
+        toast(t("queue.undone"), "success");
+      } else {
+        toast(t("queue.undoneReversed"), "success");
+      }
+    } catch (err) {
+      toast(err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic"), "error");
+    } finally {
+      bumpActivity();
     }
   }
 
@@ -280,6 +314,8 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
           {t("queue.reconnecting")}
         </Notice>
       ) : null}
+
+      <RecentActivity version={activityVersion} onChanged={bumpActivity} />
     </section>
   );
 }

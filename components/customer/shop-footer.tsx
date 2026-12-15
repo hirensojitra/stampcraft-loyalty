@@ -17,7 +17,7 @@ function to12h(time: string) {
   return m === 0 ? `${hour} ${suffix}` : `${hour}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
-export function ShopFooter({ shop }: { shop: PublicShop }) {
+export function ShopFooter({ shop, onReviewClick }: { shop: PublicShop; onReviewClick?: () => void }) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const today = JS_DAY_TO_KEY[new Date().getDay()];
@@ -90,6 +90,7 @@ export function ShopFooter({ shop }: { shop: PublicShop }) {
                 href={s.href}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={s.key === "footer.review" ? onReviewClick : undefined}
                 className="inline-flex h-11 items-center gap-2 rounded-full border border-line bg-card px-4 text-sm font-medium text-ink hover:border-line-strong"
               >
                 {s.icon}

@@ -38,9 +38,21 @@ export async function requireAdmin(roles: Role[]): Promise<SessionUser> {
 
   const user = await prisma.user.findUnique({
     where: { id: claims.sub },
-    select: { id: true, role: true, shopId: true, name: true, isActive: true, shop: { select: { isActive: true } } },
+    select: {
+      id: true,
+      role: true,
+      shopId: true,
+      name: true,
+      isActive: true,
+      sessionsValidAfter: true,
+      shop: { select: { isActive: true } },
+    },
   });
   if (!user || !user.isActive) throw new HttpError(401, "Account disabled", "UNAUTHENTICATED");
+  // Password reset, role change or disable ends every earlier sign-in.
+  if (user.sessionsValidAfter && (claims.issuedAtMs ?? 0) < user.sessionsValidAfter.getTime()) {
+    throw new HttpError(401, "Please sign in again", "SESSION_ENDED");
+  }
   if (!roles.includes(user.role)) throw new HttpError(403, "You do not have access to this", "FORBIDDEN");
   if (user.role !== "SUPER_ADMIN" && (!user.shopId || !user.shop?.isActive)) {
     throw new HttpError(403, "This shop is currently disabled", "SHOP_INACTIVE");

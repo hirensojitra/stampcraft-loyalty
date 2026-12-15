@@ -41,7 +41,6 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const reviewShown = useRef(false);
   const refreshing = useRef(false);
 
   const { shop } = view;
@@ -71,6 +70,20 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
     [t],
   );
 
+  /** Tells the server the review prompt was shown, or that the customer went to write one. */
+  const recordReview = useCallback(
+    (event: "asked" | "clicked") => {
+      void fetch(`/api/public/shops/${shop.slug}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event }),
+        credentials: "same-origin",
+        keepalive: true,
+      }).catch(() => undefined);
+    },
+    [shop.slug],
+  );
+
   // ─── Live updates ──────────────────────────────────────────────────────
   const onEvent = useRef<(e: RealtimeEvent) => void>(() => undefined);
   onEvent.current = (event) => {
@@ -79,6 +92,13 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       return;
     }
     if (event.type !== "request.updated" || event.shopId !== shop.id) return;
+
+    // The counter undid a request (it's back in their queue) or the owner corrected the card.
+    if (event.status === "PENDING" || event.status === "REVERSED") {
+      toast(t("card.corrected"));
+      void refresh();
+      return;
+    }
 
     setView((v) => {
       const pending = { ...v.pending };
@@ -98,8 +118,9 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       if (event.card) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
       if ("vibrate" in navigator) navigator.vibrate?.([30, 40, 60]);
       toast(t("card.approved"), "success");
-      if (shop.socialLinks.googleReview && !reviewShown.current) {
-        reviewShown.current = true;
+      if (view.askReview && shop.socialLinks.googleReview) {
+        setView((v) => ({ ...v, askReview: false }));
+        recordReview("asked");
         setTimeout(() => setReviewOpen(true), 1400);
       }
     } else if (event.status === "APPROVED") {
@@ -289,7 +310,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
           )}
         </main>
 
-        <ShopFooter shop={shop} />
+        <ShopFooter shop={shop} onReviewClick={verified ? () => recordReview("clicked") : undefined} />
       </div>
 
       <Sheet open={reviewOpen} onClose={() => setReviewOpen(false)} title={t("review.title")} closeLabel={t("common.close")}>
@@ -299,7 +320,10 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
             href={shop.socialLinks.googleReview}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => setReviewOpen(false)}
+            onClick={() => {
+              recordReview("clicked");
+              setReviewOpen(false);
+            }}
             className="inline-flex h-14 items-center justify-center gap-2 rounded-2xl bg-accent px-6 text-base font-medium text-accent-ink"
           >
             <Star className="size-5" aria-hidden />

@@ -13,6 +13,8 @@ export interface AdminClaims {
   role: Role;
   shopId: string | null;
   name: string;
+  /** When the token was issued, in ms (set when verifying; older tokens fall back to `iat`). */
+  issuedAtMs?: number;
 }
 
 export interface CustomerClaims {
@@ -34,7 +36,8 @@ function secretKey(): Uint8Array {
 }
 
 export async function signAdminToken(claims: AdminClaims): Promise<string> {
-  return new SignJWT({ kind: "admin", role: claims.role, shopId: claims.shopId, name: claims.name })
+  // iatMs: issue time to the millisecond, so a password reset ends every sign-in made before it.
+  return new SignJWT({ kind: "admin", role: claims.role, shopId: claims.shopId, name: claims.name, iatMs: Date.now() })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -64,6 +67,8 @@ export async function verifyAdminToken(token: string | undefined | null): Promis
       role,
       shopId: typeof payload.shopId === "string" ? payload.shopId : null,
       name: typeof payload.name === "string" ? payload.name : "",
+      issuedAtMs:
+        typeof payload.iatMs === "number" ? payload.iatMs : typeof payload.iat === "number" ? payload.iat * 1000 : undefined,
     };
   } catch {
     return null;

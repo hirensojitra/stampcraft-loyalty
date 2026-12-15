@@ -33,6 +33,7 @@ export const POST = handle(async (req: Request) => {
     throw new HttpError(403, "This shop is currently disabled", "SHOP_INACTIVE");
   }
 
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   const token = await signAdminToken({ sub: user.id, role: user.role, shopId: user.shopId, name: user.name });
   const res = json({ ok: true, role: user.role, redirect: HOME_BY_ROLE[user.role] });
   setAdminCookie(res, token);

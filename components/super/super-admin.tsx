@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, LogOut, MessageCircle, Plus, Settings2 } from "lucide-react";
+import { ExternalLink, LogOut, MessageCircle, Pencil, Plus, Settings2, Users } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
 import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
+import { OneTimePassword, People } from "./people";
 import { WhatsAppSettings } from "./whatsapp-settings";
 
 interface ShopRow {
@@ -40,7 +41,7 @@ function slugify(value: string) {
     .slice(0, 60);
 }
 
-export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: string }) {
+export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; adminName: string; appUrl: string }) {
   const toast = useToast();
   const [shops, setShops] = useState<ShopRow[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -48,7 +49,13 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
   const [slugTouched, setSlugTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"shops" | "whatsapp">("shops");
+  const [view, setView] = useState<"shops" | "people" | "whatsapp">("shops");
+  const [peopleShop, setPeopleShop] = useState("");
+  const [createdOwner, setCreatedOwner] = useState<{ name: string; password: string } | null>(null);
+  const [editShop, setEditShop] = useState<ShopRow | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", nameGu: "", slug: "" });
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const [waShop, setWaShop] = useState<ShopRow | null>(null);
   const [waAllowed, setWaAllowed] = useState(true);
   const [waLimit, setWaLimit] = useState("");
@@ -102,14 +109,46 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
     }
   }
 
+  function openEdit(shop: ShopRow) {
+    setEditShop(shop);
+    setEditForm({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug });
+    setEditError(null);
+  }
+
+  async function saveShop(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editShop) return;
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await api(`/api/super/shops/${editShop.id}`, {
+        method: "PATCH",
+        body: { name: editForm.name, nameGu: editForm.nameGu.trim() || null, slug: editForm.slug },
+      });
+      toast(`${editForm.name.trim()} saved`, "success");
+      setEditShop(null);
+      await load();
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : "Could not save");
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  function openPeople(shopId: string) {
+    setPeopleShop(shopId);
+    setView("people");
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api("/api/super/shops", { body: form });
+      const res = await api<{ ownerPassword: string | null }>("/api/super/shops", { body: form });
       toast(`${form.name} created`, "success");
-      setOpen(false);
+      if (res.ownerPassword) setCreatedOwner({ name: form.ownerName.trim(), password: res.ownerPassword });
+      else setOpen(false);
       setForm(EMPTY);
       setSlugTouched(false);
       await load();
@@ -147,13 +186,17 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
             {(
               [
                 ["shops", "Shops"],
+                ["people", "People"],
                 ["whatsapp", "WhatsApp"],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setView(key)}
+                onClick={() => {
+                  if (key === "people") setPeopleShop("");
+                  setView(key);
+                }}
                 aria-current={view === key ? "page" : undefined}
                 className={cx(
                   "h-9 rounded-full px-4 text-sm font-medium transition-colors",
@@ -178,11 +221,24 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         {view === "whatsapp" ? (
           <WhatsAppSettings />
+        ) : view === "people" ? (
+          <People
+            shops={(shops ?? []).map((s) => ({ id: s.id, name: s.name }))}
+            currentUserId={adminId}
+            shopFilter={peopleShop}
+            onShopFilter={setPeopleShop}
+          />
         ) : (
         <>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Shops</h1>
-          <Button onClick={() => setOpen(true)}>
+          <Button
+            onClick={() => {
+              setCreatedOwner(null);
+              setError(null);
+              setOpen(true);
+            }}
+          >
             <Plus className="size-4" aria-hidden />
             New shop
           </Button>
@@ -221,18 +277,21 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
                 <th scope="col" className="px-5 py-3 text-right font-medium">Redeemed</th>
                 <th scope="col" className="px-5 py-3 font-medium">WhatsApp (this month)</th>
                 <th scope="col" className="px-5 py-3 font-medium">Live</th>
+                <th scope="col" className="px-5 py-3">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {shops === null ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-10 text-center text-stone">
+                  <td colSpan={8} className="px-5 py-10 text-center text-stone">
                     Loading…
                   </td>
                 </tr>
               ) : shops.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-stone">
+                  <td colSpan={8} className="px-5 py-12 text-center text-stone">
                     No shops yet. Create the first tenant to hand an owner their login.
                   </td>
                 </tr>
@@ -255,11 +314,19 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
                       {s.owner ? (
                         <>
                           <p>{s.owner.name}</p>
-                          <p className="num text-sm text-stone">{formatPhone(s.owner.phone)}</p>
+                          <p className="num whitespace-nowrap text-sm text-stone">{formatPhone(s.owner.phone)}</p>
                         </>
                       ) : (
                         <span className="text-muted">None</span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => openPeople(s.id)}
+                        className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-stone underline-offset-4 hover:text-ink hover:underline"
+                      >
+                        <Users className="size-3.5" aria-hidden />
+                        People
+                      </button>
                     </td>
                     <td className="num px-5 py-3 text-right">{s.customers.toLocaleString("en-IN")}</td>
                     <td className="num px-5 py-3 text-right">{s.stamps30d.toLocaleString("en-IN")}</td>
@@ -291,6 +358,16 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
                     </td>
                     <td className="px-5 py-3">
                       <Switch checked={s.isActive} onChange={(v) => void toggle(s, v)} label={`${s.name} active`} />
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(s)}
+                        aria-label={`Edit ${s.name}`}
+                        className="inline-flex size-10 items-center justify-center rounded-full text-stone hover:bg-black/[0.04] hover:text-ink"
+                      >
+                        <Pencil className="size-4" aria-hidden />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -332,7 +409,43 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
         ) : null}
       </Sheet>
 
-      <Sheet open={open} onClose={() => setOpen(false)} title="New shop">
+      <Sheet open={editShop !== null} onClose={() => setEditShop(null)} title={editShop ? `Edit ${editShop.name}` : "Edit shop"}>
+        {editShop ? (
+          <form onSubmit={saveShop} className="flex max-h-[70dvh] flex-col gap-4 overflow-y-auto pb-1">
+            <Field label="Shop name">
+              {(id) => <Input id={id} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required minLength={2} />}
+            </Field>
+            <Field label="Shop name (Gujarati)" optional="optional">
+              {(id) => <Input id={id} value={editForm.nameGu} onChange={(e) => setEditForm({ ...editForm, nameGu: e.target.value })} className="font-gu" />}
+            </Field>
+            <Field label="Customer link" hint={`${appUrl || ""}/s/${editForm.slug || "your-shop"}`}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={editForm.slug}
+                  onChange={(e) => setEditForm({ ...editForm, slug: slugify(e.target.value) })}
+                  required
+                  minLength={3}
+                />
+              )}
+            </Field>
+            {editForm.slug !== editShop.slug ? (
+              <Notice tone="warn">
+                Changing the link breaks QR codes and links already printed or shared for /s/{editShop.slug}. The owner will need to print a new QR code.
+              </Notice>
+            ) : null}
+            {editError ? <Notice tone="error">{editError}</Notice> : null}
+            <Button type="submit" size="lg" loading={editSaving}>
+              Save
+            </Button>
+          </form>
+        ) : null}
+      </Sheet>
+
+      <Sheet open={open} onClose={() => setOpen(false)} title={createdOwner ? "Shop created" : "New shop"}>
+        {createdOwner ? (
+          <OneTimePassword name={createdOwner.name} password={createdOwner.password} onDone={() => setOpen(false)} />
+        ) : (
         <form onSubmit={create} className="flex max-h-[70dvh] flex-col gap-4 overflow-y-auto pb-1">
           <Field label="Shop name">
             {(id) => (
@@ -386,7 +499,11 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
               />
             )}
           </Field>
-          <Field label="Temporary password" hint="At least 8 characters. Share it with the owner privately.">
+          <Field
+            label="Temporary password"
+            optional="optional"
+            hint="Leave empty to generate one, shown once after the shop is created. At least 8 characters if you type one."
+          >
             {(id) => (
               <Input
                 id={id}
@@ -394,7 +511,6 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
                 autoComplete="new-password"
                 value={form.ownerPassword}
                 onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })}
-                required
                 minLength={8}
               />
             )}
@@ -404,6 +520,7 @@ export function SuperAdmin({ adminName, appUrl }: { adminName: string; appUrl: s
             Create shop
           </Button>
         </form>
+        )}
       </Sheet>
     </div>
   );

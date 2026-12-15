@@ -71,6 +71,7 @@ const en = {
   "card.rewards": "Rewards on this card",
   "card.notYou": "Not you?",
   "card.visits": "{n} visits",
+  "card.corrected": "The shop updated your card.",
 
   // Customer: review sheet
   "review.title": "Enjoyed your visit?",
@@ -114,6 +115,10 @@ const en = {
   "err.EXPIRED": "This request expired.",
   "err.NETWORK": "No connection. Check your internet and try again.",
   "err.generic": "Something went wrong. Please try again.",
+  "err.UNDO_EXPIRED": "It's too late to undo this here. Ask the owner to reverse it.",
+  "err.CARD_CHANGED": "This card has started a new round since, so this can't be reversed.",
+  "err.NOT_REVERSIBLE": "This can't be undone.",
+  "err.SESSION_ENDED": "Please sign in again.",
 
   // Merchant: shell
   "nav.queue": "Live queue",
@@ -150,6 +155,9 @@ const en = {
   "queue.redeemedToast": "{name} redeemed a reward",
   "queue.declinedToast": "Request declined",
   "queue.newRequest": "New request from {name}",
+  "queue.undo": "Undo",
+  "queue.undone": "Undone. The request is back in the queue.",
+  "queue.undoneReversed": "Undone.",
 
   // Merchant: lookup
   "lookup.title": "Counter entry",
@@ -164,6 +172,21 @@ const en = {
   "lookup.stamped": "Stamp added",
   "lookup.redeemed": "Reward redeemed",
   "lookup.noReward": "No reward ready yet",
+  "lookup.undone": "Undone",
+  "activity.title": "Today at the counter",
+  "activity.empty": "Requests accepted or declined today appear here.",
+  "activity.accepted": "Accepted",
+  "activity.declined": "Declined",
+  "activity.reversed": "Reversed",
+  "activity.by": "by {name}",
+  "activity.reversedBy": "reversed by {name}",
+  "activity.counter": "Counter entry",
+  "activity.reverse": "Reverse",
+  "activity.reverseTitle": "Reverse this?",
+  "activity.reverseStamp": "One stamp comes off {name}'s “{offer}” card.",
+  "activity.reverseRedeem": "“{reward}” goes back to not redeemed on {name}'s card.",
+  "activity.reverseHint": "Use this when a stamp or reward was given by mistake. The customer sees the change on their card.",
+  "activity.reversedToast": "Reversed",
 
   // Merchant: offers
   "offers.title": "Offers",
@@ -291,6 +314,9 @@ const en = {
   "login.DISABLED": "This account has been disabled. Ask the shop owner.",
   "access.title": "Access unavailable",
   "access.body": "This account or shop is disabled. Sign out and contact the shop owner or StampCraft support.",
+  "access.sessionTitle": "Please sign in again",
+  "access.sessionBody": "Your password or access was changed. Sign in again to continue.",
+  "access.signInAgain": "Sign in again",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -363,6 +389,7 @@ const gu: Record<DictKey, string> = {
   "card.rewards": "આ કાર્ડનાં ઇનામ",
   "card.notYou": "તમે નથી?",
   "card.visits": "{n} વિઝિટ",
+  "card.corrected": "દુકાને તમારું કાર્ડ અપડેટ કર્યું.",
 
   "review.title": "તમારી મુલાકાત ગમી?",
   "review.body": "એક નાનો Google રિવ્યૂ {shop} ને વધુ ગ્રાહકો સુધી પહોંચાડે છે.",
@@ -403,6 +430,10 @@ const gu: Record<DictKey, string> = {
   "err.EXPIRED": "આ વિનંતીનો સમય પૂરો થયો.",
   "err.NETWORK": "ઇન્ટરનેટ નથી. કનેક્શન તપાસી ફરી પ્રયાસ કરો.",
   "err.generic": "કંઈક ખોટું થયું. ફરી પ્રયાસ કરો.",
+  "err.UNDO_EXPIRED": "હવે અહીંથી પાછું લઈ શકાય નહીં. માલિકને રદ કરવા કહો.",
+  "err.CARD_CHANGED": "ત્યાર પછી આ કાર્ડનો નવો રાઉન્ડ શરૂ થઈ ગયો છે, તેથી આ રદ થઈ શકે નહીં.",
+  "err.NOT_REVERSIBLE": "આ પાછું લઈ શકાય નહીં.",
+  "err.SESSION_ENDED": "કૃપા કરીને ફરી સાઇન ઇન કરો.",
 
   "nav.queue": "લાઇવ કતાર",
   "nav.offers": "ઓફર",
@@ -437,6 +468,9 @@ const gu: Record<DictKey, string> = {
   "queue.redeemedToast": "{name} એ ઇનામ મેળવ્યું",
   "queue.declinedToast": "વિનંતી નામંજૂર કરી",
   "queue.newRequest": "{name} તરફથી નવી વિનંતી",
+  "queue.undo": "પાછું લો",
+  "queue.undone": "પાછું લીધું. વિનંતી ફરી કતારમાં છે.",
+  "queue.undoneReversed": "પાછું લીધું.",
 
   "lookup.title": "કાઉન્ટર એન્ટ્રી",
   "lookup.hint": "ગ્રાહક પાસે ફોન નથી? નંબરથી શોધીને અહીં સ્ટેમ્પ આપો.",
@@ -450,6 +484,21 @@ const gu: Record<DictKey, string> = {
   "lookup.stamped": "સ્ટેમ્પ આપ્યો",
   "lookup.redeemed": "ઇનામ આપ્યું",
   "lookup.noReward": "હજી કોઈ ઇનામ તૈયાર નથી",
+  "lookup.undone": "પાછું લીધું",
+  "activity.title": "આજે કાઉન્ટર પર",
+  "activity.empty": "આજે મંજૂર કે નામંજૂર થયેલી વિનંતીઓ અહીં દેખાશે.",
+  "activity.accepted": "મંજૂર",
+  "activity.declined": "નામંજૂર",
+  "activity.reversed": "રદ",
+  "activity.by": "{name} દ્વારા",
+  "activity.reversedBy": "{name} એ રદ કર્યું",
+  "activity.counter": "કાઉન્ટર એન્ટ્રી",
+  "activity.reverse": "રદ કરો",
+  "activity.reverseTitle": "આ રદ કરવું છે?",
+  "activity.reverseStamp": "{name}ના “{offer}” કાર્ડમાંથી એક સ્ટેમ્પ ઓછો થશે.",
+  "activity.reverseRedeem": "{name}ના કાર્ડ પર “{reward}” ફરી બાકી ગણાશે.",
+  "activity.reverseHint": "ભૂલથી સ્ટેમ્પ કે ઇનામ અપાયું હોય ત્યારે આનો ઉપયોગ કરો. ગ્રાહકને તેમના કાર્ડ પર ફેરફાર દેખાશે.",
+  "activity.reversedToast": "રદ કર્યું",
 
   "offers.title": "ઓફર",
   "offers.new": "નવી ઓફર",
@@ -572,6 +621,9 @@ const gu: Record<DictKey, string> = {
   "login.DISABLED": "આ એકાઉન્ટ બંધ છે. દુકાન માલિકને પૂછો.",
   "access.title": "ઍક્સેસ ઉપલબ્ધ નથી",
   "access.body": "આ એકાઉન્ટ અથવા દુકાન બંધ છે. સાઇન આઉટ કરી દુકાન માલિક અથવા StampCraft સપોર્ટનો સંપર્ક કરો.",
+  "access.sessionTitle": "કૃપા કરીને ફરી સાઇન ઇન કરો",
+  "access.sessionBody": "તમારો પાસવર્ડ અથવા ઍક્સેસ બદલાયો છે. ચાલુ રાખવા ફરી સાઇન ઇન કરો.",
+  "access.signInAgain": "ફરી સાઇન ઇન કરો",
 };
 
 export type Lang = "en" | "gu";

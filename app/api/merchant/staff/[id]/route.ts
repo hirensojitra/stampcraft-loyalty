@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
+import { sessionCutoff } from "@/lib/passwords";
 import { nameSchema, passwordSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -27,6 +28,8 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
       name: body.name,
       isActive: body.isActive,
       passwordHash: body.password ? await bcrypt.hash(body.password, 12) : undefined,
+      // A new password or disabling signs them out on every device.
+      sessionsValidAfter: body.password || body.isActive === false ? sessionCutoff() : undefined,
     },
   });
   if (body.isActive === false) {

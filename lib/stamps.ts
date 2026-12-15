@@ -1,5 +1,6 @@
 import "server-only";
-import type { Offer, OfferReward, Prisma, Shop } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { Offer, OfferReward, Shop } from "@prisma/client";
 import { prisma } from "./db";
 import { redis } from "./redis";
 import { HttpError } from "./http";
@@ -11,8 +12,51 @@ import { queueInclude, toCardState, toQueueItem } from "./serialize";
 import type { CardState, RequestType } from "./types";
 
 export const PENDING_TTL_MS = 10 * 60 * 1000;
+/**
+ * How long whoever handled a request can undo it (the screen offers Undo for 10 seconds,
+ * the phone alert for 30). WhatsApp reward alerts wait this long, so an undone stamp sends none.
+ */
+export const UNDO_WINDOW_MS = 60 * 1000;
 
 type OfferWithRewards = Offer & { rewards: OfferReward[] };
+
+// ─── Undo snapshots ──────────────────────────────────────────────────────
+
+interface CardSnap {
+  currentStamps: number;
+  completedCycles: number;
+  redeemedRewardIds: string[];
+}
+
+/** Card state just before and after an approval, stored on the request. */
+interface Snapshot {
+  v: 1;
+  before: CardSnap;
+  after: CardSnap;
+}
+
+const EMPTY_CARD: CardSnap = { currentStamps: 0, completedCycles: 0, redeemedRewardIds: [] };
+
+const snap = (card: CardSnap): CardSnap => ({
+  currentStamps: card.currentStamps,
+  completedCycles: card.completedCycles,
+  redeemedRewardIds: [...card.redeemedRewardIds],
+});
+
+const sameCard = (a: CardSnap, b: CardSnap) =>
+  a.currentStamps === b.currentStamps &&
+  a.completedCycles === b.completedCycles &&
+  a.redeemedRewardIds.length === b.redeemedRewardIds.length &&
+  a.redeemedRewardIds.every((id, i) => id === b.redeemedRewardIds[i]);
+
+function parseSnapshot(value: Prisma.JsonValue | null): Snapshot | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (v.v !== 1 || typeof v.before !== "object" || typeof v.after !== "object") return null;
+  return value as unknown as Snapshot;
+}
+
+const toJson = (snapshot: Snapshot) => snapshot as unknown as Prisma.InputJsonValue;
 
 // ─── Cooldown (Redis) ────────────────────────────────────────────────────
 
@@ -54,6 +98,7 @@ async function applyStamp(
     create: { shopId, customerId, offerId: offer.id },
     update: {},
   });
+  const before = snap(card);
 
   let { currentStamps, completedCycles, redeemedRewardIds } = card;
   if (currentStamps >= offer.totalStamps) {
@@ -75,7 +120,7 @@ async function applyStamp(
     where: { id: customerId },
     data: { totalVisits: { increment: 1 }, lastVisitAt: new Date() },
   });
-  return updated;
+  return { card: updated, snapshot: { v: 1, before, after: snap(updated) } satisfies Snapshot };
 }
 
 async function applyRedeem(
@@ -101,7 +146,7 @@ async function applyRedeem(
       ? { currentStamps: 0, completedCycles: { increment: 1 }, redeemedRewardIds: [] }
       : { redeemedRewardIds: { push: reward.id } },
   });
-  return { card: updated, reward };
+  return { card: updated, reward, snapshot: { v: 1, before: snap(card), after: snap(updated) } satisfies Snapshot };
 }
 
 // ─── Expiry ──────────────────────────────────────────────────────────────
@@ -207,34 +252,58 @@ export async function createCustomerRequest(args: {
     type === "STAMP"
       ? `${item.customer.name} · ${item.offer.title} (${item.currentStamps}/${item.offer.totalStamps})`
       : `${item.customer.name} · ${item.reward?.rewardTitle ?? ""}`;
-  notifyShop(shop.id, { title, body, url: "/admin", tag: created.id }).catch((err) =>
-    console.error("[push] notify failed", err),
-  );
+  notifyShop(shop.id, {
+    title,
+    body,
+    url: "/admin",
+    tag: created.id,
+    requestId: created.id,
+    requestType: type,
+    customerName: item.customer.name,
+  }).catch((err) => console.error("[push] notify failed", err));
 
   return created;
 }
 
 // ─── Merchant approves / declines ────────────────────────────────────────
 
-async function announceUnlocks(args: {
-  shopId: string;
-  offer: OfferWithRewards;
-  before: number;
-  after: number;
-  phone: string;
-  customerName: string;
-  shopName: string;
-}) {
+/**
+ * WhatsApps the customer about rewards this stamp unlocked, once the undo window has
+ * passed and only if the stamp still stands (not undone, not undone and accepted again).
+ */
+function scheduleUnlockAlerts(
+  request: { id: string; handledAt: Date },
+  args: {
+    shopId: string;
+    offer: OfferWithRewards;
+    before: number;
+    after: number;
+    phone: string;
+    customerName: string;
+    shopName: string;
+  },
+) {
   const unlocked = args.offer.rewards.filter((r) => r.stampsRequired > args.before && r.stampsRequired <= args.after);
-  for (const reward of unlocked) {
-    await sendRewardAlert({
-      shopId: args.shopId,
-      phone: args.phone,
-      customerName: args.customerName,
-      rewardTitle: reward.rewardTitle,
-      shopName: args.shopName,
-    });
-  }
+  if (unlocked.length === 0) return;
+  const timer = setTimeout(() => {
+    void (async () => {
+      const current = await prisma.stampRequest.findUnique({
+        where: { id: request.id },
+        select: { status: true, handledAt: true },
+      });
+      if (current?.status !== "APPROVED" || current.handledAt?.getTime() !== request.handledAt.getTime()) return;
+      for (const reward of unlocked) {
+        await sendRewardAlert({
+          shopId: args.shopId,
+          phone: args.phone,
+          customerName: args.customerName,
+          rewardTitle: reward.rewardTitle,
+          shopName: args.shopName,
+        });
+      }
+    })().catch((err) => console.error("[whatsapp] scheduled reward alert failed", err));
+  }, UNDO_WINDOW_MS + 2_000);
+  timer.unref?.();
 }
 
 export async function handleRequest(args: {
@@ -300,21 +369,23 @@ export async function handleRequest(args: {
     if (claimed.count === 0) throw new HttpError(409, "This request was already handled", "ALREADY_HANDLED");
 
     if (request.type === "STAMP") {
-      const card = await applyStamp(tx, { shopId, customerId: request.customerId, offer: request.offer });
+      const { card, snapshot } = await applyStamp(tx, { shopId, customerId: request.customerId, offer: request.offer });
+      await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
       return { card, rewardTitle: undefined as string | undefined };
     }
     if (!request.rewardId) throw new HttpError(409, "Reward missing on request", "REWARD_LOCKED");
-    const { card, reward } = await applyRedeem(tx, {
+    const { card, reward, snapshot } = await applyRedeem(tx, {
       customerId: request.customerId,
       offer: request.offer,
       rewardId: request.rewardId,
     });
+    await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
     return { card, rewardTitle: reward.rewardTitle };
   });
 
   if (request.type === "STAMP") {
     await startCooldown(request.customerId, request.offerId, request.shop.cooldownHours);
-    void announceUnlocks({
+    scheduleUnlockAlerts({ id: request.id, handledAt: handledData.handledAt }, {
       shopId,
       offer: request.offer,
       before: before && before.currentStamps < request.offer.totalStamps ? before.currentStamps : 0,
@@ -368,20 +439,23 @@ export async function manualAward(args: {
         billAmount: args.billAmount ?? null,
         note: args.note?.trim() || "Counter entry",
         expiresAt: now,
+        fromCounter: true,
       },
     });
     if (type === "STAMP") {
-      const card = await applyStamp(tx, { shopId, customerId, offer });
+      const { card, snapshot } = await applyStamp(tx, { shopId, customerId, offer });
+      await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
       return { request, card, rewardTitle: undefined as string | undefined };
     }
     if (!args.rewardId) throw new HttpError(400, "Choose a reward to redeem", "VALIDATION");
-    const { card, reward } = await applyRedeem(tx, { customerId, offer, rewardId: args.rewardId });
+    const { card, reward, snapshot } = await applyRedeem(tx, { customerId, offer, rewardId: args.rewardId });
+    await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
     return { request, card, rewardTitle: reward.rewardTitle };
   });
 
   if (type === "STAMP") {
     await startCooldown(customerId, offerId, shop.cooldownHours);
-    void announceUnlocks({
+    scheduleUnlockAlerts({ id: result.request.id, handledAt: result.request.handledAt! }, {
       shopId,
       offer,
       before: before && before.currentStamps < offer.totalStamps ? before.currentStamps : 0,
@@ -403,5 +477,139 @@ export async function manualAward(args: {
     card: cardState,
     rewardTitle: result.rewardTitle,
   });
-  return cardState;
+  return { card: cardState, requestId: result.request.id };
+}
+
+// ─── Undo and owner correction ───────────────────────────────────────────
+
+/**
+ * Undoes an accepted or declined request, or (owner only, any time) reverses an accepted one.
+ *
+ * Within the undo window a customer's request goes back to the queue, as if never handled.
+ * Otherwise it is marked REVERSED and its stamp or redemption is taken off the card:
+ * exactly as before when the card hasn't changed since, else one stamp is removed (or the
+ * reward is marked unused) as long as the card is still in the same round.
+ */
+export async function reverseRequest(args: {
+  requestId: string;
+  shopId: string;
+  userId: string;
+  role: "SUPER_ADMIN" | "SHOP_OWNER" | "STAFF";
+}): Promise<{ status: "PENDING" | "REVERSED"; card: CardState | null }> {
+  const { requestId, shopId, userId } = args;
+  const request = await prisma.stampRequest.findFirst({
+    where: { id: requestId, shopId },
+    include: { customer: true, offer: { include: { rewards: true } }, shop: true },
+  });
+  if (!request) throw new HttpError(404, "Request not found", "NOT_FOUND");
+  if ((request.status !== "APPROVED" && request.status !== "DECLINED") || !request.handledAt) {
+    throw new HttpError(409, "This can't be undone", "NOT_REVERSIBLE");
+  }
+
+  const now = Date.now();
+  const withinWindow = now - request.handledAt.getTime() <= UNDO_WINDOW_MS;
+  const isOwner = args.role === "SHOP_OWNER";
+  if (!isOwner && (!withinWindow || request.handledById !== userId)) {
+    throw new HttpError(403, "It's too late to undo this here. Ask the owner to reverse it.", "UNDO_EXPIRED");
+  }
+  // A customer's request returns to the queue if there's still time to handle it again.
+  const backToQueue = withinWindow && !request.fromCounter && request.expiresAt.getTime() > now + 5_000;
+  if (request.status === "DECLINED" && !backToQueue) {
+    throw new HttpError(409, "This can't be reopened now. The customer can claim again.", "NOT_REVERSIBLE");
+  }
+
+  // Work out the card to write back (approved requests only).
+  const cardWhere = { customerId_offerId: { customerId: request.customerId, offerId: request.offerId } };
+  let restored: CardSnap | null = null;
+  let current: CardSnap = EMPTY_CARD;
+  if (request.status === "APPROVED") {
+    const snapshot = parseSnapshot(request.snapshot);
+    if (!snapshot) throw new HttpError(409, "This was recorded before corrections were available", "NOT_REVERSIBLE");
+    const existing = await prisma.customerCard.findUnique({ where: cardWhere });
+    current = existing ? snap(existing) : EMPTY_CARD;
+    if (sameCard(current, snapshot.after)) {
+      restored = snapshot.before;
+    } else if (current.completedCycles === snapshot.after.completedCycles) {
+      if (request.type === "STAMP" && current.currentStamps > 0) {
+        restored = { ...current, currentStamps: current.currentStamps - 1 };
+      } else if (request.type === "REDEEM" && request.rewardId && current.redeemedRewardIds.includes(request.rewardId)) {
+        restored = { ...current, redeemedRewardIds: current.redeemedRewardIds.filter((id) => id !== request.rewardId) };
+      }
+    }
+    if (!restored) {
+      throw new HttpError(409, "This card has started a new round since, so this can't be reversed", "CARD_CHANGED");
+    }
+  }
+
+  const card = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.stampRequest.updateMany({
+      where: { id: request.id, status: request.status, handledAt: request.handledAt },
+      data: backToQueue
+        ? { status: "PENDING", handledById: null, handledAt: null, billAmount: null, note: null, snapshot: Prisma.DbNull }
+        : { status: "REVERSED", reversedById: userId, reversedAt: new Date() },
+    });
+    if (claimed.count === 0) throw new HttpError(409, "This request was already changed", "ALREADY_HANDLED");
+    if (!restored) return null;
+
+    // Something else changed the card while we worked it out: give up rather than overwrite it.
+    const latestCard = await tx.customerCard.findUnique({ where: cardWhere });
+    if (!sameCard(latestCard ? snap(latestCard) : EMPTY_CARD, current)) {
+      throw new HttpError(409, "The card just changed. Try again.", "RETRY");
+    }
+
+    const written = await tx.customerCard.upsert({
+      where: cardWhere,
+      create: { shopId, customerId: request.customerId, offerId: request.offerId, ...restored },
+      update: restored,
+    });
+    if (request.type === "STAMP") {
+      // One visit fewer; the last visit is now the latest stamp that still stands.
+      const latest = await tx.stampRequest.findFirst({
+        where: { customerId: request.customerId, type: "STAMP", status: "APPROVED" },
+        orderBy: { handledAt: "desc" },
+        select: { handledAt: true },
+      });
+      await tx.customer.updateMany({
+        where: { id: request.customerId, totalVisits: { gt: 0 } },
+        data: { totalVisits: { decrement: 1 } },
+      });
+      await tx.customer.update({ where: { id: request.customerId }, data: { lastVisitAt: latest?.handledAt ?? null } });
+    }
+    return written;
+  });
+
+  // The cooldown now follows the latest stamp on this card that still stands.
+  if (request.status === "APPROVED" && request.type === "STAMP") {
+    const latest = await prisma.stampRequest.findFirst({
+      where: { customerId: request.customerId, offerId: request.offerId, type: "STAMP", status: "APPROVED" },
+      orderBy: { handledAt: "desc" },
+      select: { handledAt: true },
+    });
+    const left = latest?.handledAt
+      ? latest.handledAt.getTime() + request.shop.cooldownHours * 3_600_000 - Date.now()
+      : 0;
+    const key = cooldownKey(request.customerId, request.offerId);
+    if (left > 1_000) await redis.set(key, "1", "EX", Math.ceil(left / 1000));
+    else await redis.del(key);
+  }
+
+  const status = backToQueue ? ("PENDING" as const) : ("REVERSED" as const);
+  const cardState = card ? toCardState(card) : null;
+  const event = {
+    type: "request.updated" as const,
+    requestId: request.id,
+    shopId,
+    offerId: request.offerId,
+    requestType: request.type,
+    status,
+    ...(cardState ? { card: cardState } : {}),
+  };
+  if (backToQueue) {
+    const fresh = await prisma.stampRequest.findUniqueOrThrow({ where: { id: request.id }, include: queueInclude });
+    await publish(channels.shop(shopId), { type: "request.created", request: toQueueItem(fresh), requeued: true });
+  } else {
+    await publish(channels.shop(shopId), event);
+  }
+  await publish(channels.customer(request.customer.phone), event);
+  return { status, card: cardState };
 }

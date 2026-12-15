@@ -11,6 +11,7 @@ import { Writable } from "node:stream";
 import bcrypt from "bcryptjs";
 import Redis from "ioredis";
 import { PrismaClient } from "@prisma/client";
+import { sessionCutoff } from "../lib/passwords";
 import { normalizeIndianPhone } from "../lib/phone";
 
 try {
@@ -65,8 +66,11 @@ async function main() {
       process.exit(1);
     }
 
-    await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(pw, 12) } });
-    console.log("Password updated.");
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await bcrypt.hash(pw, 12), sessionsValidAfter: sessionCutoff() },
+    });
+    console.log("Password updated. Existing sign-ins on other devices have ended.");
 
     if (process.env.REDIS_URL) {
       const redis = new Redis(process.env.REDIS_URL);

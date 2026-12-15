@@ -28,6 +28,7 @@ enum RequestStatus {
   APPROVED
   DECLINED
   EXPIRED
+  REVERSED // approved, then reversed by staff (undo) or the owner (correction)
 }
 
 enum WaMessageKind {
@@ -81,17 +82,21 @@ model Shop {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  shopId       String?
-  shop         Shop?    @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name         String
-  phone        String   @unique
-  passwordHash String
-  role         Role
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  id                 String    @id @default(cuid())
+  shopId             String?
+  shop               Shop?     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name               String
+  phone              String    @unique
+  passwordHash       String
+  role               Role
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
+  /// Sign-ins issued before this instant are rejected (password reset, role change, disable).
+  sessionsValidAfter DateTime?
 
-  handledRequests   StampRequest[]
+  handledRequests   StampRequest[]     @relation("HandledBy")
+  reversedRequests  StampRequest[]     @relation("ReversedBy")
   pushSubscriptions PushSubscription[]
 
   @@index([shopId, role])
@@ -134,15 +139,18 @@ model OfferReward {
 }
 
 model Customer {
-  id           String    @id @default(cuid())
-  shopId       String
-  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name         String
-  phone        String
-  waVerifiedAt DateTime?
-  totalVisits  Int       @default(0)
-  lastVisitAt  DateTime?
-  createdAt    DateTime  @default(now())
+  id              String    @id @default(cuid())
+  shopId          String
+  shop            Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name            String
+  phone           String
+  waVerifiedAt    DateTime?
+  totalVisits     Int       @default(0)
+  lastVisitAt     DateTime?
+  createdAt       DateTime  @default(now())
+  /// Google review prompt: last shown, and when the customer tapped through to write one.
+  reviewAskedAt   DateTime?
+  reviewClickedAt DateTime?
 
   cards    CustomerCard[]
   requests StampRequest[]
@@ -171,28 +179,36 @@ model CustomerCard {
 }
 
 model StampRequest {
-  id          String        @id @default(cuid())
-  shopId      String
-  shop        Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  customerId  String
-  customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  offerId     String
-  offer       Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
-  type        RequestType
-  rewardId    String?
-  reward      OfferReward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
-  status      RequestStatus @default(PENDING)
-  handledById String?
-  handledBy   User?         @relation(fields: [handledById], references: [id], onDelete: SetNull)
-  handledAt   DateTime?
-  billAmount  Int?
-  note        String?
-  expiresAt   DateTime
-  createdAt   DateTime      @default(now())
+  id           String        @id @default(cuid())
+  shopId       String
+  shop         Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  offerId      String
+  offer        Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  type         RequestType
+  rewardId     String?
+  reward       OfferReward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  status       RequestStatus @default(PENDING)
+  handledById  String?
+  handledBy    User?         @relation("HandledBy", fields: [handledById], references: [id], onDelete: SetNull)
+  handledAt    DateTime?
+  billAmount   Int?
+  note         String?
+  expiresAt    DateTime
+  createdAt    DateTime      @default(now())
+  /// Added at the counter by staff (no customer request).
+  fromCounter  Boolean       @default(false)
+  /// Card and visit state around an approval, used to undo or reverse it exactly.
+  snapshot     Json?
+  reversedById String?
+  reversedBy   User?         @relation("ReversedBy", fields: [reversedById], references: [id], onDelete: SetNull)
+  reversedAt   DateTime?
 
   @@index([shopId, status, createdAt])
   @@index([shopId, type, status])
   @@index([customerId, offerId, status])
+  @@index([shopId, handledAt])
 }
 
 model PushSubscription {

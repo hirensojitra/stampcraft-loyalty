@@ -26,8 +26,19 @@ interface PushKeys {
   auth: string;
 }
 
+export interface ShopPushPayload {
+  title: string;
+  body: string;
+  url: string;
+  tag?: string;
+  /** Present for counter requests: the service worker then offers Accept / Decline buttons. */
+  requestId?: string;
+  requestType?: "STAMP" | "REDEEM";
+  customerName?: string;
+}
+
 /** Best-effort Web Push to every device subscribed for a shop. Stale endpoints are pruned. */
-export async function notifyShop(shopId: string, payload: { title: string; body: string; url: string; tag?: string }) {
+export async function notifyShop(shopId: string, payload: ShopPushPayload) {
   if (!ensureConfigured()) return;
   const subs = await prisma.pushSubscription.findMany({ where: { shopId } });
   const message = JSON.stringify(payload);

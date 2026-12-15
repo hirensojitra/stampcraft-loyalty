@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
+import { generatePassword } from "@/lib/passwords";
 import { startOfMonthInTz } from "@/lib/time";
 import { nameSchema, passwordSchema, phoneSchema, slugSchema } from "@/lib/validation";
 
@@ -74,7 +75,8 @@ const createSchema = z.object({
   tagline: z.string().trim().max(120).optional().default(""),
   ownerName: nameSchema,
   ownerPhone: phoneSchema,
-  ownerPassword: passwordSchema,
+  /** Empty or missing: a temporary password is generated and returned once. */
+  ownerPassword: z.union([passwordSchema, z.literal("")]).optional(),
 });
 
 export const POST = handle(async (req: Request) => {
@@ -88,7 +90,8 @@ export const POST = handle(async (req: Request) => {
   if (slugTaken) throw new HttpError(409, "That shop link is already taken", "EXISTS");
   if (phoneTaken) throw new HttpError(409, "That owner phone already has an account", "EXISTS");
 
-  const passwordHash = await bcrypt.hash(body.ownerPassword, 12);
+  const generated = body.ownerPassword ? null : generatePassword();
+  const passwordHash = await bcrypt.hash(body.ownerPassword || generated!, 12);
   const shop = await prisma.shop.create({
     data: {
       name: body.name,
@@ -100,5 +103,5 @@ export const POST = handle(async (req: Request) => {
       },
     },
   });
-  return json({ id: shop.id, slug: shop.slug }, { status: 201 });
+  return json({ id: shop.id, slug: shop.slug, ownerPassword: generated }, { status: 201 });
 });

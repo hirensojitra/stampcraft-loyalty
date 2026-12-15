@@ -7,6 +7,9 @@ import { showDevMockBanner } from "./whatsapp";
 import type { CustomerClaims } from "./jwt";
 import type { CustomerView } from "./types";
 
+/** Ask for a Google review at most this often, and never again once the customer taps through. */
+export const REVIEW_PROMPT_INTERVAL_MS = 30 * 24 * 3600 * 1000;
+
 export async function findActiveShop(slug: string) {
   const shop = await prisma.shop.findUnique({ where: { slug } });
   if (!shop) throw new HttpError(404, "Shop not found", "NOT_FOUND");
@@ -39,9 +42,11 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     pending: {},
     cooldowns: {},
     devMock: await showDevMockBanner(),
+    askReview: false,
   };
 
   if (!session) return view;
+  const hasReviewLink = Boolean(view.shop.socialLinks.googleReview);
 
   const customer = await prisma.customer.findUnique({
     where: { shopId_phone: { shopId: shop.id, phone: session.phone } },
@@ -53,7 +58,14 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     phone: session.phone,
     totalVisits: customer?.totalVisits ?? 0,
   };
-  if (!customer) return view;
+  if (!customer) {
+    view.askReview = hasReviewLink;
+    return view;
+  }
+  view.askReview =
+    hasReviewLink &&
+    !customer.reviewClickedAt &&
+    (!customer.reviewAskedAt || customer.reviewAskedAt.getTime() < Date.now() - REVIEW_PROMPT_INTERVAL_MS);
 
   await expireStale({ customerId: customer.id });
   const pending = await prisma.stampRequest.findMany({

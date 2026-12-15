@@ -67,7 +67,7 @@ export function CounterLookup() {
     setBusy(key);
     setError(null);
     try {
-      const res = await api<{ card: CardState }>(`/api/merchant/customers/${result.customer.id}/award`, {
+      const res = await api<{ card: CardState; requestId: string }>(`/api/merchant/customers/${result.customer.id}/award`, {
         body: { offerId, type, rewardId: rewardId ?? null },
       });
       setResult((r) =>
@@ -82,11 +82,36 @@ export function CounterLookup() {
             }
           : r,
       );
-      toast(type === "STAMP" ? t("lookup.stamped") : t("lookup.redeemed"), "success");
+      toast(type === "STAMP" ? t("lookup.stamped") : t("lookup.redeemed"), "success", {
+        action: { label: t("queue.undo"), onClick: () => void undoAward(res.requestId, offerId, type) },
+        duration: 10_000,
+      });
     } catch (err) {
       setError(describe(err));
     } finally {
       setBusy(null);
+    }
+  }
+
+  /** Takes a counter stamp or redemption back off the card. */
+  async function undoAward(requestId: string, offerId: string, type: "STAMP" | "REDEEM") {
+    try {
+      const res = await api<{ card: CardState | null }>(`/api/merchant/requests/${requestId}/undo`, { body: {} });
+      setResult((r) =>
+        r?.customer
+          ? {
+              ...r,
+              customer: {
+                ...r.customer,
+                totalVisits: Math.max(0, r.customer.totalVisits - (type === "STAMP" ? 1 : 0)),
+                cards: res.card ? { ...r.customer.cards, [offerId]: res.card } : r.customer.cards,
+              },
+            }
+          : r,
+      );
+      toast(t("lookup.undone"), "success");
+    } catch (err) {
+      toast(describe(err), "error");
     }
   }
 

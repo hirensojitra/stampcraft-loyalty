@@ -235,17 +235,36 @@ interface Toast {
   id: number;
   message: string;
   tone: "neutral" | "success" | "error";
+  action?: ToastAction;
 }
 
-const ToastContext = createContext<(message: string, tone?: Toast["tone"]) => void>(() => undefined);
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  /** A button on the toast, such as Undo. */
+  action?: ToastAction;
+  /** How long the toast stays, in ms (default 3.6 s). */
+  duration?: number;
+}
+
+type ShowToast = (message: string, tone?: Toast["tone"], options?: ToastOptions) => void;
+
+const ToastContext = createContext<ShowToast>(() => undefined);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((message: string, tone: Toast["tone"] = "neutral") => {
-    const id = Date.now() + Math.random();
-    setToasts((list) => [...list.slice(-2), { id, message, tone }]);
-    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 3600);
-  }, []);
+  const dismiss = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
+  const push = useCallback<ShowToast>(
+    (message, tone = "neutral", options) => {
+      const id = Date.now() + Math.random();
+      setToasts((list) => [...list.slice(-2), { id, message, tone, action: options?.action }]);
+      setTimeout(() => dismiss(id), options?.duration ?? 3600);
+    },
+    [dismiss],
+  );
 
   return (
     <ToastContext.Provider value={push}>
@@ -258,13 +277,26 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             className={cx(
-              "sheet-enter pointer-events-auto max-w-sm rounded-xl px-4 py-3 text-sm font-medium shadow-[0_6px_20px_-8px_rgba(24,24,27,0.35)]",
+              "sheet-enter pointer-events-auto flex max-w-sm items-center gap-3 rounded-xl py-3 pl-4 text-sm font-medium shadow-[0_6px_20px_-8px_rgba(24,24,27,0.35)]",
+              t.action ? "pr-2" : "pr-4",
               t.tone === "success" && "bg-approve text-white",
               t.tone === "error" && "bg-decline text-white",
               t.tone === "neutral" && "bg-ink text-white",
             )}
           >
-            {t.message}
+            <span className="min-w-0 flex-1">{t.message}</span>
+            {t.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismiss(t.id);
+                  t.action?.onClick();
+                }}
+                className="-my-1 h-9 shrink-0 rounded-lg bg-white/15 px-3 text-sm font-semibold text-white hover:bg-white/25"
+              >
+                {t.action.label}
+              </button>
+            ) : null}
           </div>
         ))}
       </div>

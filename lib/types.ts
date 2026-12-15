@@ -1,6 +1,6 @@
 // Types shared by server and client code. Keep free of server-only imports.
 
-export type RequestStatus = "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED";
+export type RequestStatus = "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED" | "REVERSED";
 export type RequestType = "STAMP" | "REDEEM";
 export type RoleName = "SUPER_ADMIN" | "SHOP_OWNER" | "STAFF";
 
@@ -81,6 +81,8 @@ export interface CustomerView {
   /** Seconds until another STAMP can be claimed, per offer. */
   cooldowns: Record<string, number>;
   devMock: boolean;
+  /** Offer the Google review prompt after the next approved stamp. */
+  askReview: boolean;
 }
 
 export interface QueueItem {
@@ -97,7 +99,7 @@ export interface QueueItem {
 
 export type RealtimeEvent =
   | { type: "ready" }
-  | { type: "request.created"; request: QueueItem }
+  | { type: "request.created"; request: QueueItem; requeued?: boolean }
   | {
       type: "request.updated";
       requestId: string;
@@ -108,6 +110,26 @@ export type RealtimeEvent =
       card?: CardState;
       rewardTitle?: string;
     };
+
+/** A request handled at the counter today, for the owner's activity list and undo. */
+export interface ActivityItem {
+  id: string;
+  type: RequestType;
+  status: RequestStatus;
+  fromCounter: boolean;
+  handledAt: string;
+  customer: { name: string; phone: string };
+  offerTitle: string;
+  rewardTitle: string | null;
+  billAmount: number | null;
+  note: string | null;
+  handledBy: string | null;
+  reversedBy: string | null;
+  /** Until when this person can still undo it; null when they can't. */
+  undoUntil: string | null;
+  /** Owner can reverse an approved request after the undo window. */
+  canReverse: boolean;
+}
 
 export interface StaffMember {
   id: string;

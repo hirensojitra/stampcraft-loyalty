@@ -7,11 +7,11 @@
  * logins.local.txt (git-ignored) and never printed. Change it with
  * scripts/set-password.ts. Existing users keep their password.
  */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import { PrismaClient, type Role } from "@prisma/client";
+import { generatePassword } from "../lib/passwords";
 import { normalizeIndianPhone } from "../lib/phone";
 
 try {
@@ -54,10 +54,7 @@ async function main() {
       return;
     }
 
-    // 12 characters from an unambiguous alphabet, with letters, digits and a symbol.
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-    const body = Array.from(crypto.randomBytes(10), (b) => alphabet[b % alphabet.length]).join("");
-    const password = `${body}#${crypto.randomInt(10)}`;
+    const password = generatePassword();
 
     await prisma.user.create({ data: { phone, name, role, shopId, passwordHash: await bcrypt.hash(password, 12) } });
     fs.appendFileSync(OUT, `${phone}\t${role}\t${name}\t${password}\n`, { mode: 0o600 });
