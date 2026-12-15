@@ -1,7 +1,12 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Pin the root: a lockfile in a parent folder would otherwise be picked as the workspace root.
+  outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   serverExternalPackages: ["sharp", "ioredis", "web-push", "bcryptjs"],
   async headers() {
     return [
