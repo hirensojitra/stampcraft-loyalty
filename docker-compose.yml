@@ -31,7 +31,8 @@ services:
       POSTGRES_PASSWORD: stampcraft
       POSTGRES_DB: stampcraft
     ports:
-      - "5432:5432"
+      # Change POSTGRES_PORT / REDIS_PORT in .env if these host ports are taken.
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -45,7 +46,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:

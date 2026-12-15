@@ -29,6 +29,8 @@ Open:
 | http://localhost:3000/login → /admin | Shop owner | `9876543210` / `Owner@123` |
 | http://localhost:3000/login → /super-admin | Super admin | `9999999999` / `Admin@123` |
 
+If `docker compose` says a port is already allocated, set `POSTGRES_PORT` (or `REDIS_PORT`) in `.env` to a free port such as `5433`, and use the same port in `DATABASE_URL` (or `REDIS_URL`).
+
 With `WHATSAPP_MOCK_MODE=true`, the OTP is printed in the terminal running `npm run dev`, and the customer page shows a small dev banner. Change the seeded passwords before going live.
 
 To try the full loop, open the customer page on your phone (same network, use your machine's IP in `APP_URL`) and the queue on your laptop. Tap **Claim visit stamp** and accept it in the queue.
