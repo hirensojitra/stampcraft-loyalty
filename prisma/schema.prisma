@@ -1,0 +1,188 @@
+// StampCraft — multi-tenant loyalty schema.
+// Every tenant-owned table carries `shopId` and is indexed by it.
+// Authenticated routes always derive shopId from the session, never from the client.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  SHOP_OWNER
+  STAFF
+}
+
+enum RequestType {
+  STAMP
+  REDEEM
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  EXPIRED
+}
+
+model Shop {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  name           String
+  nameGu         String?
+  tagline        String?
+  logoUrl        String?
+  address        String?
+  lat            Float?
+  lng            Float?
+  /// { mon: { open: "10:00", close: "21:00", closed: false }, ... }
+  openingHours   Json     @default("{}")
+  /// { googleReview, instagram, facebook, youtube, whatsapp }
+  socialLinks    Json     @default("{}")
+  cooldownHours  Int      @default(12)
+  geofenceMeters Int?
+  themeAccent    String   @default("#C84B31")
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  users             User[]
+  offers            Offer[]
+  rewards           OfferReward[]
+  customers         Customer[]
+  cards             CustomerCard[]
+  requests          StampRequest[]
+  pushSubscriptions PushSubscription[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  shopId       String?
+  shop         Shop?    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name         String
+  phone        String   @unique
+  passwordHash String
+  role         Role
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  handledRequests   StampRequest[]
+  pushSubscriptions PushSubscription[]
+
+  @@index([shopId, role])
+}
+
+model Offer {
+  id          String   @id @default(cuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  title       String
+  titleGu     String?
+  description String?
+  bannerUrl   String?
+  totalStamps Int
+  stampIcon   String   @default("stamp")
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  rewards  OfferReward[]
+  cards    CustomerCard[]
+  requests StampRequest[]
+
+  @@index([shopId, isActive, sortOrder])
+}
+
+model OfferReward {
+  id             String  @id @default(cuid())
+  offerId        String
+  offer          Offer   @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  shopId         String
+  shop           Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  stampsRequired Int
+  rewardTitle    String
+  rewardNote     String?
+
+  requests StampRequest[]
+
+  @@index([shopId, offerId])
+}
+
+model Customer {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name         String
+  phone        String
+  waVerifiedAt DateTime?
+  totalVisits  Int       @default(0)
+  lastVisitAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  cards    CustomerCard[]
+  requests StampRequest[]
+
+  @@unique([shopId, phone])
+  @@index([shopId, lastVisitAt])
+  @@index([shopId, createdAt])
+}
+
+model CustomerCard {
+  id                String   @id @default(cuid())
+  shopId            String
+  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  offerId           String
+  offer             Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  currentStamps     Int      @default(0)
+  completedCycles   Int      @default(0)
+  /// Milestone rewards already claimed in the current cycle (cleared when the cycle resets)
+  redeemedRewardIds String[] @default([])
+  updatedAt         DateTime @updatedAt
+
+  @@unique([customerId, offerId])
+  @@index([shopId, offerId])
+}
+
+model StampRequest {
+  id          String        @id @default(cuid())
+  shopId      String
+  shop        Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  offerId     String
+  offer       Offer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  type        RequestType
+  rewardId    String?
+  reward      OfferReward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  status      RequestStatus @default(PENDING)
+  handledById String?
+  handledBy   User?         @relation(fields: [handledById], references: [id], onDelete: SetNull)
+  handledAt   DateTime?
+  billAmount  Int?
+  note        String?
+  expiresAt   DateTime
+  createdAt   DateTime      @default(now())
+
+  @@index([shopId, status, createdAt])
+  @@index([shopId, type, status])
+  @@index([customerId, offerId, status])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  keys      Json
+  createdAt DateTime @default(now())
+
+  @@index([shopId])
+}
