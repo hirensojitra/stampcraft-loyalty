@@ -1,6 +1,7 @@
 "use client";
 
 // Browser-only demo of StampCraft for "Scoopy Point Ice Cream".
+// The customer's phone shows a 4-digit PIN; the counter types it to give a stamp or a reward.
 // Everything lives in this browser's localStorage: no server, no database, no OTP.
 // Tabs stay in sync through the `storage` event, panes in one tab through listeners.
 
@@ -9,6 +10,8 @@ import type { CardState, PublicOffer } from "./types";
 
 export const DEMO_KEY = "stampcraft-demo-v1";
 export const DEMO_UNDO_MS = 60_000;
+/** A PIN lasts 5 minutes, like the real one. */
+export const DEMO_PIN_MS = 300_000;
 
 export const DEMO_SHOP = {
   name: "Scoopy Point Ice Cream",
@@ -50,7 +53,7 @@ export function demoOffer(lang: "en" | "gu"): PublicOffer {
   };
 }
 
-export type DemoStatus = "PENDING" | "APPROVED" | "DECLINED" | "REVERSED";
+export type DemoStatus = "APPROVED" | "REVERSED";
 
 export interface DemoCustomer {
   id: string;
@@ -67,17 +70,19 @@ export interface DemoRequest {
   status: DemoStatus;
   createdAt: number;
   handledAt: number | null;
-  /** Card before it was handled, to undo exactly. */
+  /** Card before it was given, to undo exactly. */
   before: CardState | null;
 }
 
 export interface DemoState {
-  v: 1;
+  v: 2;
   createdAt: number;
   meId: string;
   customers: DemoCustomer[];
   cards: Record<string, CardState>;
   requests: DemoRequest[];
+  /** Each customer's current counter PIN. */
+  pins: Record<string, { pin: string; expiresAt: number }>;
 }
 
 const ME = "me";
@@ -120,13 +125,13 @@ export function seedDemo(now = Date.now()): DemoState {
       customerId: `c${ci}`,
       type: "STAMP",
       rewardId: null,
-      status: k === 2 ? "DECLINED" : "APPROVED",
+      status: "APPROVED",
       createdAt: at - 40_000,
       handledAt: at,
       before: null,
     });
   });
-  return { v: 1, createdAt: now, meId: ME, customers, cards, requests };
+  return { v: 2, createdAt: now, meId: ME, customers, cards, requests, pins: {} };
 }
 
 // ─── Store ─────────────────────────────────────────────────────────────────
@@ -147,7 +152,7 @@ function read(): DemoState {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as DemoState;
-      if (parsed.v === 1) {
+      if (parsed.v === 2) {
         cache = parsed;
         cacheRaw = raw;
         return parsed;
@@ -208,97 +213,112 @@ function update(fn: (s: DemoState) => DemoState | void) {
 // ─── Actions ───────────────────────────────────────────────────────────────
 
 export const cardOf = (s: DemoState, customerId: string): CardState => s.cards[customerId] ?? emptyCard();
-export const pendingOf = (s: DemoState, customerId: string) =>
-  s.requests.find((r) => r.customerId === customerId && r.status === "PENDING") ?? null;
 export const customerOf = (s: DemoState, id: string) => s.customers.find((c) => c.id === id);
 
-/** The reward a customer could redeem now, if any (the biggest one first). */
+/** The reward a customer could take now, if any (the biggest one first). */
 export function readyReward(card: CardState) {
   return [...DEMO_OFFER.rewards]
     .reverse()
     .find((r) => card.currentStamps >= r.stampsRequired && !card.redeemedRewardIds.includes(r.id)) ?? null;
 }
 
-export function demoClaim(customerId: string, type: "STAMP" | "REDEEM", rewardId: string | null = null) {
+/** A PIN is shown while the card can take a stamp or has a reward to give. */
+export const pinDue = (s: DemoState, customerId: string) => {
+  const card = cardOf(s, customerId);
+  return card.currentStamps < DEMO_OFFER.totalStamps || Boolean(readyReward(card));
+};
+
+/** The customer's live PIN, or null. */
+export function pinOf(s: DemoState, customerId: string, now = Date.now()) {
+  const p = s.pins[customerId];
+  return p && p.expiresAt > now ? p : null;
+}
+
+function newPin(s: DemoState) {
+  const taken = new Set(Object.values(s.pins).map((p) => p.pin));
+  for (;;) {
+    const pin = String(Math.floor(Math.random() * 10_000)).padStart(4, "0");
+    if (!taken.has(pin)) return pin;
+  }
+}
+
+/** Gives the customer a fresh PIN when theirs ran out, or takes it away when nothing is due. */
+export function demoEnsurePin(customerId: string) {
+  const s = read();
+  const due = pinDue(s, customerId);
+  const live = pinOf(s, customerId);
+  if (due && live) return;
+  if (!due && !s.pins[customerId]) return;
+  update((d) => {
+    if (due) d.pins[customerId] = { pin: newPin(d), expiresAt: Date.now() + DEMO_PIN_MS };
+    else delete d.pins[customerId];
+  });
+}
+
+/** Who has this PIN right now. */
+export function demoFindPin(pin: string): string | null {
+  const s = read();
+  const now = Date.now();
+  return Object.entries(s.pins).find(([, p]) => p.pin === pin && p.expiresAt > now)?.[0] ?? null;
+}
+
+function give(customerId: string, type: "STAMP" | "REDEEM", rewardId: string | null): string | null {
+  let id: string | null = null;
   update((s) => {
-    if (pendingOf(s, customerId)) return;
     const card = cardOf(s, customerId);
+    const reward = DEMO_OFFER.rewards.find((x) => x.id === rewardId);
     if (type === "STAMP" && card.currentStamps >= DEMO_OFFER.totalStamps) return;
-    s.requests.push({ id: uid(), customerId, type, rewardId, status: "PENDING", createdAt: Date.now(), handledAt: null, before: null });
-  });
-}
-
-export function demoHandle(requestId: string, action: "approve" | "decline") {
-  update((s) => {
-    const r = s.requests.find((x) => x.id === requestId);
-    if (!r || r.status !== "PENDING") return;
-    const card = cardOf(s, r.customerId);
-    r.before = structuredClone(card);
-    r.handledAt = Date.now();
-    r.status = action === "approve" ? "APPROVED" : "DECLINED";
-    if (action !== "approve") return;
-    const customer = customerOf(s, r.customerId);
-    if (r.type === "STAMP") {
-      card.currentStamps = Math.min(DEMO_OFFER.totalStamps, card.currentStamps + 1);
+    if (type === "REDEEM" && (!reward || card.currentStamps < reward.stampsRequired || card.redeemedRewardIds.includes(reward.id))) return;
+    const before = structuredClone(card);
+    const customer = customerOf(s, customerId);
+    if (type === "STAMP") {
+      card.currentStamps += 1;
       if (customer) customer.visits += 1;
+    } else if (reward!.stampsRequired >= DEMO_OFFER.totalStamps) {
+      card.currentStamps = 0;
+      card.completedCycles += 1;
+      card.redeemedRewardIds = [];
     } else {
-      const reward = DEMO_OFFER.rewards.find((x) => x.id === r.rewardId);
-      if (reward && reward.stampsRequired >= DEMO_OFFER.totalStamps) {
-        card.currentStamps = 0;
-        card.completedCycles += 1;
-        card.redeemedRewardIds = [];
-      } else if (reward) {
-        card.redeemedRewardIds.push(reward.id);
-      }
+      card.redeemedRewardIds.push(reward!.id);
     }
-    s.cards[r.customerId] = card;
+    s.cards[customerId] = card;
+    // A PIN works once: the next visit gets a new one.
+    delete s.pins[customerId];
+    const now = Date.now();
+    id = uid();
+    s.requests.push({ id, customerId, type, rewardId, status: "APPROVED", createdAt: now, handledAt: now, before });
   });
+  return id;
 }
 
-/** Undo within a minute: the card goes back and the request returns to the queue. */
+export const demoStamp = (customerId: string) => give(customerId, "STAMP", null);
+export const demoGiveReward = (customerId: string, rewardId: string) => give(customerId, "REDEEM", rewardId);
+
+/** Undo within a minute: the card goes back as it was. */
 export function demoUndo(requestId: string): boolean {
   let ok = false;
   update((s) => {
     const r = s.requests.find((x) => x.id === requestId);
-    if (!r || !r.handledAt || (r.status !== "APPROVED" && r.status !== "DECLINED")) return;
+    if (!r || r.status !== "APPROVED" || !r.handledAt || !r.before) return;
     if (Date.now() - r.handledAt > DEMO_UNDO_MS) return;
-    if (r.status === "APPROVED" && r.before) {
-      s.cards[r.customerId] = r.before;
-      const customer = customerOf(s, r.customerId);
-      if (customer && r.type === "STAMP") customer.visits = Math.max(0, customer.visits - 1);
-    }
-    r.status = "PENDING";
-    r.handledAt = null;
-    r.before = null;
+    s.cards[r.customerId] = r.before;
+    const customer = customerOf(s, r.customerId);
+    if (customer && r.type === "STAMP") customer.visits = Math.max(0, customer.visits - 1);
+    r.status = "REVERSED";
     ok = true;
   });
   return ok;
 }
 
-/** A regular walks in and taps claim, so the counter has something to do. */
-export function demoWalkIn(): string | null {
-  let name: string | null = null;
-  update((s) => {
-    const free = s.customers.filter((c) => c.id !== ME && !pendingOf(s, c.id));
-    if (free.length === 0) return;
-    const c = free[Math.floor(Math.random() * free.length)];
-    const card = cardOf(s, c.id);
-    const reward = readyReward(card);
-    const full = card.currentStamps >= DEMO_OFFER.totalStamps;
-    const redeem = reward && (full || Math.random() < 0.3);
-    s.requests.push({
-      id: uid(),
-      customerId: c.id,
-      type: redeem ? "REDEEM" : "STAMP",
-      rewardId: redeem ? reward.id : null,
-      status: "PENDING",
-      createdAt: Date.now(),
-      handledAt: null,
-      before: null,
-    });
-    name = c.name;
-  });
-  return name;
+/** A regular walks in and reads out their PIN, so the counter has something to do. */
+export function demoWalkIn(): { name: string; pin: string } | null {
+  const s = read();
+  const free = s.customers.filter((c) => c.id !== ME && pinDue(s, c.id));
+  if (free.length === 0) return null;
+  const c = free[Math.floor(Math.random() * free.length)];
+  demoEnsurePin(c.id);
+  const p = pinOf(read(), c.id);
+  return p ? { name: c.name, pin: p.pin } : null;
 }
 
 export function demoReset() {

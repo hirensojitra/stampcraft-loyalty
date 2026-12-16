@@ -195,28 +195,7 @@ export function PinCounter({ showPhoneHint }: { showPhoneHint: boolean }) {
           </h2>
           <p className={cx("relative mt-1 text-[15px] opacity-90", gu)}>{t("counter.hint")}</p>
 
-          {/* The four boxes */}
-          <div
-            key={shake}
-            className={cx("relative mt-5 flex justify-center gap-3", shake > 0 && "pin-shake")}
-            role="status"
-            aria-live="polite"
-            aria-label={`${t("counter.pinLabel")}: ${digits.split("").join(" ")}`}
-            data-typed={digits}
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <span
-                key={i}
-                className={cx(
-                  "num flex h-[72px] w-[58px] items-center justify-center rounded-2xl text-[40px] font-bold leading-none transition-all",
-                  digits[i] ? "bg-white text-ink shadow-[0_6px_0_rgba(0,0,0,0.12)]" : "border-2 border-dashed border-white/50 bg-white/10",
-                  i === digits.length && !found && !done && "border-white",
-                )}
-              >
-                {digits[i] ?? ""}
-              </span>
-            ))}
-          </div>
+          <PinBoxes digits={digits} shake={shake} active={!found && !done} label={t("counter.pinLabel")} />
         </div>
 
         <div className="px-5 py-5 sm:px-6">
@@ -359,23 +338,7 @@ export function PinCounter({ showPhoneHint }: { showPhoneHint: boolean }) {
             </form>
           ) : (
             <>
-              <div className="mx-auto grid max-w-sm grid-cols-3 gap-2.5">
-                {KEYS.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={finding}
-                    onClick={() => press(key)}
-                    aria-label={key === "back" ? t("counter.back") : key === "clear" ? t("counter.clear") : key}
-                    className={cx(
-                      "num flex h-16 items-center justify-center rounded-2xl text-2xl font-semibold transition active:scale-95 disabled:opacity-50",
-                      key === "clear" || key === "back" ? "bg-paper text-stone hover:bg-black/[0.06]" : "border border-line bg-card shadow-[0_2px_0_rgba(0,0,0,0.06)] hover:border-line-strong",
-                    )}
-                  >
-                    {key === "back" ? <Delete className="size-6" aria-hidden /> : key === "clear" ? <span className={cx("text-sm", gu)}>{t("counter.clear")}</span> : key}
-                  </button>
-                ))}
-              </div>
+              <PinKeypad onPress={press} disabled={finding} />
               <p className={cx("mt-4 text-center text-sm text-stone", gu)}>{finding ? t("counter.finding") : showPhoneHint ? t("counter.phoneHint") : null}</p>
             </>
           )}
@@ -383,6 +346,60 @@ export function PinCounter({ showPhoneHint }: { showPhoneHint: boolean }) {
       </section>
 
       <RecentActivity version={activityVersion} onChanged={() => setActivityVersion((v) => v + 1)} />
+    </div>
+  );
+}
+
+/** The four boxes the typed PIN fills. A new `shake` value shakes them (wrong PIN). */
+export function PinBoxes({ digits, shake, active, label }: { digits: string; shake: number; active: boolean; label: string }) {
+  return (
+    <div
+      key={shake}
+      className={cx("relative mt-5 flex justify-center gap-3", shake > 0 && "pin-shake")}
+      role="status"
+      aria-live="polite"
+      aria-label={`${label}: ${digits.split("").join(" ")}`}
+      data-typed={digits}
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <span
+          key={i}
+          className={cx(
+            "num flex h-[72px] w-[58px] items-center justify-center rounded-2xl text-[40px] font-bold leading-none transition-all",
+            digits[i] ? "bg-white text-ink shadow-[0_6px_0_rgba(0,0,0,0.12)]" : "border-2 border-dashed border-white/50 bg-white/10",
+            i === digits.length && active && "border-white",
+          )}
+        >
+          {digits[i] ?? ""}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export type PinKey = (typeof KEYS)[number];
+
+/** The counter keypad: 1–9, clear, 0, delete. */
+export function PinKeypad({ onPress, disabled }: { onPress: (key: PinKey) => void; disabled?: boolean }) {
+  const { t, lang } = useI18n();
+  const gu = lang === "gu" ? "font-gu" : "";
+  return (
+    <div className="mx-auto grid max-w-sm grid-cols-3 gap-2.5">
+      {KEYS.map((key) => (
+        <button
+          key={key}
+          type="button"
+          disabled={disabled}
+          onClick={() => onPress(key)}
+          aria-label={key === "back" ? t("counter.back") : key === "clear" ? t("counter.clear") : key}
+          className={cx(
+            "num flex h-16 items-center justify-center rounded-2xl text-2xl font-semibold transition active:scale-95 disabled:opacity-50",
+            key === "clear" || key === "back" ? "bg-paper text-stone hover:bg-black/[0.06]" : "border border-line bg-card shadow-[0_2px_0_rgba(0,0,0,0.06)] hover:border-line-strong",
+          )}
+        >
+          {key === "back" ? <Delete className="size-6" aria-hidden /> : key === "clear" ? <span className={cx("text-sm", gu)}>{t("counter.clear")}</span> : key}
+        </button>
+      ))}
     </div>
   );
 }

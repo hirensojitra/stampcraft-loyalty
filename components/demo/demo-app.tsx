@@ -2,28 +2,32 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Gift, IceCreamCone, RotateCcw, Smartphone, Store, Undo2, UserPlus, X } from "lucide-react";
+import { ArrowLeft, Check, Gift, IceCreamCone, KeyRound, RotateCcw, Smartphone, Stamp, Store, Undo2, UserPlus } from "lucide-react";
 import {
   DEMO_OFFER,
   DEMO_SHOP,
   DEMO_UNDO_MS,
   cardOf,
   customerOf,
-  demoClaim,
-  demoHandle,
+  demoEnsurePin,
+  demoFindPin,
+  demoGiveReward,
   demoOffer,
   demoReset,
+  demoStamp,
   demoUndo,
   demoWalkIn,
-  pendingOf,
+  pinDue,
+  pinOf,
+  readyReward,
   useDemo,
   type DemoRequest,
-  type DemoState,
 } from "@/lib/demo";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
-import { Button, cx, useNow, useToast } from "../ui";
-import { playChime, unlockAudio } from "../admin/chime";
+import { Button, Notice, cx, useNow, useToast } from "../ui";
+import { PinCard } from "../customer/counter-pin";
+import { PinBoxes, PinKeypad, type PinKey } from "../admin/pin-counter";
 
 // ─── Words (English and Gujarati) ─────────────────────────────────────────
 
@@ -35,42 +39,32 @@ const WORDS = {
     home: "StampCraft",
     phoneTab: "Customer's phone",
     counterTab: "Shop counter",
-    step1: "Tap “Claim visit stamp” on the phone",
-    step2: "Accept it at the counter",
-    step3: "Watch the stamp land on the card",
+    step1: "The phone shows a 4-digit PIN",
+    step2: "Type it on the counter keypad",
+    step3: "Give the stamp and watch it land",
     hi: "Hi there 👋",
-    claimHint: "Show this at the counter",
-    goCounter: "Now accept it at the counter →",
+    goCounter: "Now type this PIN at the counter →",
     stamped: "Stamped! Thanks for visiting.",
     rewardGiven: "Enjoy your reward: {reward}",
-    declined: "The counter declined this request.",
     corrected: "The shop updated your card.",
-    redeemSent: "Reward request sent to the counter.",
     counter: "Counter",
-    live: "Live",
     walkIn: "Customer walks in",
-    walkInToast: "{name} tapped claim",
-    queueEmpty: "No one is waiting. Tap “Claim visit stamp” on the phone, or let a customer walk in.",
+    walkInToast: "{name} is at the counter with PIN {pin}",
+    noneWaiting: "Every regular's card is full. Start over to play again.",
     customers: "Customers",
     stampsToday: "Stamps today",
     rewardsToday: "Rewards today",
     stampReq: "Stamp",
     redeemReq: "Reward",
-    accept: "Accept",
-    decline: "Decline",
-    give: "Give reward",
-    stampedToast: "{name} stamped",
-    rewardToast: "Reward given to {name}",
-    declinedToast: "Request declined",
+    giveReward: "Give reward: {reward}",
+    rewardDone: "Reward given to {name}",
     undo: "Undo",
-    undone: "Undone. Back in the queue.",
+    undone: "Undone.",
     today: "Today at the counter",
-    accepted: "Accepted",
-    declinedLabel: "Declined",
+    accepted: "Given",
+    undoneLabel: "Undone",
     regulars: "Regulars",
     visits: "{n} visits",
-    justNow: "just now",
-    minAgo: "{n} min ago",
     resetDone: "Demo reset",
   },
   gu: {
@@ -80,42 +74,32 @@ const WORDS = {
     home: "StampCraft",
     phoneTab: "ગ્રાહકનો ફોન",
     counterTab: "દુકાનનું કાઉન્ટર",
-    step1: "ફોન પર “વિઝિટ સ્ટેમ્પ મેળવો” દબાવો",
-    step2: "કાઉન્ટર પર મંજૂર કરો",
-    step3: "કાર્ડ પર સ્ટેમ્પ લાગતો જુઓ",
+    step1: "ફોન પર 4 અંકનો PIN દેખાય છે",
+    step2: "કાઉન્ટરના કીપેડ પર લખો",
+    step3: "સ્ટેમ્પ આપો અને કાર્ડ પર લાગતો જુઓ",
     hi: "નમસ્તે 👋",
-    claimHint: "આ સ્ક્રીન કાઉન્ટર પર બતાવો",
-    goCounter: "હવે કાઉન્ટર પર મંજૂર કરો →",
+    goCounter: "હવે આ PIN કાઉન્ટર પર લખો →",
     stamped: "સ્ટેમ્પ લાગ્યો! આવવા બદલ આભાર.",
     rewardGiven: "તમારું ઇનામ માણો: {reward}",
-    declined: "કાઉન્ટરે આ વિનંતી નામંજૂર કરી.",
     corrected: "દુકાને તમારું કાર્ડ અપડેટ કર્યું.",
-    redeemSent: "ઇનામની વિનંતી કાઉન્ટર પર મોકલી.",
     counter: "કાઉન્ટર",
-    live: "લાઇવ",
     walkIn: "ગ્રાહક આવ્યા",
-    walkInToast: "{name} એ સ્ટેમ્પ માંગ્યો",
-    queueEmpty: "કોઈ રાહ જોતું નથી. ફોન પર “વિઝિટ સ્ટેમ્પ મેળવો” દબાવો, અથવા ગ્રાહકને આવવા દો.",
+    walkInToast: "{name} કાઉન્ટર પર છે, PIN {pin}",
+    noneWaiting: "બધા નિયમિત ગ્રાહકોનાં કાર્ડ ભરાઈ ગયાં. ફરી રમવા ફરી શરૂ કરો.",
     customers: "ગ્રાહકો",
     stampsToday: "આજના સ્ટેમ્પ",
     rewardsToday: "આજનાં ઇનામ",
     stampReq: "સ્ટેમ્પ",
     redeemReq: "ઇનામ",
-    accept: "મંજૂર",
-    decline: "નામંજૂર",
-    give: "ઇનામ આપો",
-    stampedToast: "{name} ને સ્ટેમ્પ આપ્યો",
-    rewardToast: "{name} ને ઇનામ આપ્યું",
-    declinedToast: "વિનંતી નામંજૂર કરી",
+    giveReward: "ઇનામ આપો: {reward}",
+    rewardDone: "{name} ને ઇનામ આપ્યું",
     undo: "પાછું લો",
-    undone: "પાછું લીધું. ફરી કતારમાં.",
+    undone: "પાછું લીધું.",
     today: "આજે કાઉન્ટર પર",
-    accepted: "મંજૂર",
-    declinedLabel: "નામંજૂર",
+    accepted: "આપ્યું",
+    undoneLabel: "પાછું લીધું",
     regulars: "નિયમિત ગ્રાહકો",
     visits: "{n} મુલાકાત",
-    justNow: "હમણાં",
-    minAgo: "{n} મિનિટ પહેલાં",
     resetDone: "ડેમો ફરી શરૂ થયો",
   },
 } as const;
@@ -152,7 +136,6 @@ export function DemoApp({ embed = false, initialView = "phone" }: { embed?: bool
     <div
       className={cx("min-h-dvh", embed && "min-h-0")}
       style={{ ["--accent" as string]: DEMO_SHOP.accent }}
-      onPointerDown={() => unlockAudio()}
     >
       <header className={cx("border-b border-line bg-paper/90 backdrop-blur", !embed && "sticky top-0 z-30")}>
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
@@ -247,24 +230,31 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const s = useDemo();
+  const now = useNow(1000);
   const card = cardOf(s, s.meId);
-  const pending = pendingOf(s, s.meId);
   const me = customerOf(s, s.meId);
+  const pin = pinOf(s, s.meId, now);
+  const due = pinDue(s, s.meId);
   const [pressed, setPressed] = useState<number | null>(null);
-  const [banner, setBanner] = useState<{ text: string; tone: "ok" | "bad" | "info" } | null>(null);
+  const [banner, setBanner] = useState<{ text: string; tone: "ok" | "info" } | null>(null);
 
-  // React to what the counter did with my requests.
+  // A PIN whenever something is due; a new one when it runs out or was used.
+  useEffect(() => {
+    if (due !== Boolean(pin)) demoEnsurePin(s.meId);
+  }, [due, pin, s.meId]);
+
+  // React to what the counter did on my card.
   const prev = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     const mine = s.requests.filter((r) => r.customerId === s.meId);
-    const now = new Map(mine.map((r) => [r.id, r.status]));
+    const nowMap = new Map(mine.map((r) => [r.id, r.status]));
     const before = prev.current;
-    prev.current = now;
+    prev.current = nowMap;
     if (!before) return;
     for (const r of mine) {
       const was = before.get(r.id);
-      if (!was || was === r.status) continue;
-      if (was === "PENDING" && r.status === "APPROVED") {
+      if (was === r.status) continue;
+      if (!was && r.status === "APPROVED") {
         if (r.type === "STAMP") {
           setPressed(cardOf(s, s.meId).currentStamps);
           setBanner({ text: w("stamped"), tone: "ok" });
@@ -273,13 +263,11 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
           const reward = demoOffer(lang).rewards.find((x) => x.id === r.rewardId);
           setBanner({ text: w("rewardGiven", { reward: reward?.rewardTitle ?? "" }), tone: "ok" });
         }
-      } else if (was === "PENDING" && r.status === "DECLINED") {
-        setBanner({ text: w("declined"), tone: "bad" });
-      } else if (r.status === "PENDING") {
+      } else if (r.status === "REVERSED") {
         setBanner({ text: w("corrected"), tone: "info" });
       }
     }
-  }, [s, w]);
+  }, [s, w, lang]);
 
   useEffect(() => {
     if (!banner) return;
@@ -287,13 +275,11 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
     return () => clearTimeout(id);
   }, [banner]);
 
-  const full = card.currentStamps >= DEMO_OFFER.totalStamps;
-
   return (
     <div className="mx-auto w-full max-w-[380px]">
       <div className="relative rounded-[32px] border-[6px] border-ink bg-paper shadow-[0_30px_60px_-30px_rgba(24,24,27,0.45)] sm:rounded-[44px] sm:border-[10px]">
         <div className="absolute left-1/2 top-1.5 z-10 h-4 w-20 -translate-x-1/2 rounded-full bg-ink sm:top-2 sm:h-5 sm:w-24" aria-hidden />
-        <div className="rounded-[26px] px-3 pb-5 pt-8 sm:rounded-[34px] sm:px-4 sm:pb-6 sm:pt-10 lg:max-h-[720px] lg:min-h-[620px] lg:overflow-y-auto">
+        <div className="rounded-[26px] px-3 pb-5 pt-8 sm:rounded-[34px] sm:px-4 sm:pb-6 sm:pt-10 lg:max-h-[760px] lg:min-h-[620px] lg:overflow-y-auto">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-accent text-white">
               <IceCreamCone className="size-6" aria-hidden />
@@ -313,9 +299,7 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
               <p
                 className={cx(
                   "sheet-enter mt-3 rounded-xl px-4 py-3 text-sm font-medium",
-                  banner.tone === "ok" && "bg-approve text-white",
-                  banner.tone === "bad" && "bg-decline text-white",
-                  banner.tone === "info" && "bg-ink text-white",
+                  banner.tone === "ok" ? "bg-approve text-white" : "bg-ink text-white",
                   gu,
                 )}
               >
@@ -324,55 +308,24 @@ function PhonePane({ onGoCounter }: { onGoCounter: () => void }) {
             ) : null}
           </div>
 
-          <div className="mt-4">
-            <StampCard
-              offer={demoOffer(lang)}
-              card={card}
-              pressedIndex={pressed}
-              compact
-              renderRewardAction={(reward, state) =>
-                state === "ready" ? (
-                  <Button
-                    variant="accent"
-                    className="h-9 px-3"
-                    disabled={Boolean(pending)}
-                    onClick={() => {
-                      demoClaim(s.meId, "REDEEM", reward.id);
-                      setBanner({ text: w("redeemSent"), tone: "info" });
-                    }}
-                  >
-                    <Gift className="size-4" aria-hidden />
-                    <span className={gu}>{t("card.redeem")}</span>
-                  </Button>
-                ) : null
-              }
-            />
-          </div>
+          {due ? (
+            <div className="mt-4">
+              <PinCard pin={pin?.pin ?? null} expiresAt={pin ? new Date(pin.expiresAt).toISOString() : null} />
+              <button
+                type="button"
+                onClick={onGoCounter}
+                className={cx("mt-2 block w-full py-2 text-center text-sm font-semibold text-accent underline-offset-4 hover:underline lg:hidden", gu)}
+              >
+                {w("goCounter")}
+              </button>
+            </div>
+          ) : null}
 
           <div className="mt-4">
-            {pending ? (
-              <div className="rounded-2xl border border-accent/40 bg-card px-4 py-4 text-center">
-                <p className={cx("inline-flex items-center gap-2 font-medium", gu)}>
-                  <span className="ink-pulse" aria-hidden />
-                  {t("card.waiting")}
-                </p>
-                <p className={cx("mt-1 text-sm text-stone", gu)}>{w("claimHint")}</p>
-                <button
-                  type="button"
-                  onClick={onGoCounter}
-                  className={cx("mt-3 text-sm font-semibold text-accent underline-offset-4 hover:underline lg:hidden", gu)}
-                >
-                  {w("goCounter")}
-                </button>
-              </div>
-            ) : full ? (
-              <p className={cx("rounded-2xl bg-card px-4 py-4 text-center text-sm text-stone", gu)}>{t("card.full")}</p>
-            ) : (
-              <Button variant="accent" size="lg" block onClick={() => demoClaim(s.meId, "STAMP")}>
-                <span className={gu}>{t("card.claim")}</span>
-              </Button>
-            )}
+            <StampCard offer={demoOffer(lang)} card={card} pressedIndex={pressed} compact />
           </div>
+
+          {!due ? <p className={cx("mt-4 rounded-2xl bg-card px-4 py-4 text-center text-sm text-stone", gu)}>{t("card.full")}</p> : null}
           {card.completedCycles > 0 ? (
             <p className={cx("mt-3 text-center text-sm text-stone", gu)}>{t("card.cycles", { n: card.completedCycles })}</p>
           ) : null}
@@ -391,66 +344,36 @@ function CounterPane() {
   const toast = useToast();
   const now = useNow(1000);
   const s = useDemo();
+  const [walkIn, setWalkIn] = useState<{ pin: string; n: number } | null>(null);
 
-  const queue = s.requests.filter((r) => r.status === "PENDING").sort((a, b) => a.createdAt - b.createdAt);
+  const given = s.requests.filter((r) => r.status === "APPROVED" && r.handledAt && isToday(r.handledAt));
   const handled = s.requests
     .filter((r) => r.handledAt && isToday(r.handledAt))
     .sort((a, b) => (b.handledAt ?? 0) - (a.handledAt ?? 0))
     .slice(0, 8);
-  const stampsToday = s.requests.filter((r) => r.status === "APPROVED" && r.type === "STAMP" && r.handledAt && isToday(r.handledAt)).length;
-  const rewardsToday = s.requests.filter((r) => r.status === "APPROVED" && r.type === "REDEEM" && r.handledAt && isToday(r.handledAt)).length;
+  const stampsToday = given.filter((r) => r.type === "STAMP").length;
+  const rewardsToday = given.filter((r) => r.type === "REDEEM").length;
   const regulars = s.customers
     .filter((c) => c.id !== s.meId)
     .sort((a, b) => b.visits - a.visits)
     .slice(0, 5);
-
-  // Chime for each new request in the queue (not for ones put back by Undo).
-  const seen = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const ids = new Set(s.requests.map((r) => r.id));
-    if (seen.current) {
-      const fresh = queue.some((r) => !seen.current!.has(r.id));
-      if (fresh) playChime();
-    }
-    seen.current = ids;
-  }, [s.requests, queue]);
-
   const nameOf = (r: DemoRequest) => customerOf(s, r.customerId)?.name ?? "";
-
-  function act(r: DemoRequest, action: "approve" | "decline") {
-    demoHandle(r.id, action);
-    const undo = {
-      action: {
-        label: w("undo"),
-        onClick: () => {
-          if (demoUndo(r.id)) toast(w("undone"), "success");
-        },
-      },
-      duration: 10_000,
-    };
-    if (action === "decline") toast(w("declinedToast"), "neutral", undo);
-    else toast(w(r.type === "STAMP" ? "stampedToast" : "rewardToast", { name: nameOf(r) }), "success", undo);
-  }
 
   return (
     <div className="flex flex-col gap-5">
       <div className="ticket px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-            <p className={cx("text-lg font-semibold leading-snug", gu)}>
-              {w("counter")} · {lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}
-            </p>
-            <p className="mt-0.5 inline-flex items-center gap-1.5 text-sm text-approve">
-              <span className="inline-flex size-2 animate-pulse rounded-full bg-approve" aria-hidden />
-              <span className={gu}>{w("live")}</span>
-            </p>
-          </div>
+          <p className={cx("min-w-0 basis-full text-lg font-semibold leading-snug sm:flex-1 sm:basis-auto", gu)}>
+            {w("counter")} · {lang === "gu" ? DEMO_SHOP.nameGu : DEMO_SHOP.name}
+          </p>
           <Button
             variant="secondary"
             className="w-full sm:w-auto"
             onClick={() => {
-              const name = demoWalkIn();
-              if (name) toast(w("walkInToast", { name }));
+              const who = demoWalkIn();
+              if (!who) return toast(w("noneWaiting"));
+              toast(w("walkInToast", who));
+              setWalkIn((v) => ({ pin: who.pin, n: (v?.n ?? 0) + 1 }));
             }}
           >
             <UserPlus className="size-4" aria-hidden />
@@ -473,19 +396,7 @@ function CounterPane() {
         </dl>
       </div>
 
-      <div>
-        {queue.length === 0 ? (
-          <p className={cx("rounded-[var(--radius-ticket)] border border-dashed border-line-strong px-5 py-8 text-center text-sm text-stone", gu)}>
-            {w("queueEmpty")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {queue.map((r) => (
-              <QueueCard key={r.id} r={r} s={s} now={now} onAct={act} />
-            ))}
-          </ul>
-        )}
-      </div>
+      <DemoKeypad walkIn={walkIn} />
 
       <div className="grid grid-cols-1 gap-5 [&>section]:min-w-0">
         <section aria-label={w("today")}>
@@ -502,13 +413,13 @@ function CounterPane() {
                   <span
                     className={cx(
                       "rounded-full px-2 py-0.5 text-xs font-semibold",
-                      r.status === "APPROVED" ? "bg-approve-soft text-approve" : "bg-decline-soft text-decline",
+                      r.status === "APPROVED" ? "bg-approve-soft text-approve" : "bg-black/[0.06] text-stone",
                       gu,
                     )}
                   >
-                    {r.status === "APPROVED" ? w("accepted") : w("declinedLabel")}
+                    {r.status === "APPROVED" ? w("accepted") : w("undoneLabel")}
                   </span>
-                  {left > 0 ? (
+                  {r.status === "APPROVED" && left > 0 ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -555,61 +466,204 @@ function CounterPane() {
   );
 }
 
-function QueueCard({
-  r,
-  s,
-  now,
-  onAct,
-}: {
-  r: DemoRequest;
-  s: DemoState;
-  now: number;
-  onAct: (r: DemoRequest, action: "approve" | "decline") => void;
-}) {
+/** The counter keypad, as in the real app: type the PIN, check who it is, give the stamp or reward. */
+function DemoKeypad({ walkIn }: { walkIn: { pin: string; n: number } | null }) {
   const w = useWords();
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
-  const c = customerOf(s, r.customerId);
-  const card = cardOf(s, r.customerId);
-  const reward = demoOffer(lang).rewards.find((x) => x.id === r.rewardId);
-  const mins = Math.floor((now - r.createdAt) / 60_000);
-  const isMe = r.customerId === s.meId;
-  // Don't let a stale "ready" reward be given twice.
-  const canGive =
-    r.type === "STAMP" || (!!reward && card.currentStamps >= reward.stampsRequired && !card.redeemedRewardIds.includes(reward.id));
+  const s = useDemo();
+  const [digits, setDigits] = useState("");
+  const [found, setFound] = useState<string | null>(null);
+  const [done, setDone] = useState<{ requestId: string; title: string; sub: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [shake, setShake] = useState(0);
+  const typing = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const reset = useCallback(() => {
+    typing.current.forEach(clearTimeout);
+    typing.current = [];
+    setDigits("");
+    setFound(null);
+    setDone(null);
+    setError(null);
+  }, []);
+
+  const lookup = useCallback(
+    (pin: string) => {
+      const id = demoFindPin(pin);
+      if (id) {
+        setFound(id);
+        return;
+      }
+      setError(t("err.PIN_UNKNOWN"));
+      setShake((n) => n + 1);
+      setTimeout(() => setDigits(""), 450);
+    },
+    [t],
+  );
+
+  const press = useCallback(
+    (key: PinKey) => {
+      if (found || done) return;
+      if (key === "clear") return setDigits("");
+      if (key === "back") return setDigits((d) => d.slice(0, -1));
+      if (digits.length >= 4) return;
+      setError(null);
+      const next = digits + key;
+      setDigits(next);
+      if (next.length === 4) lookup(next);
+    },
+    [digits, found, done, lookup],
+  );
+
+  // Typing on a keyboard works too.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) press(e.key as PinKey);
+      else if (e.key === "Backspace") press("back");
+      else if (e.key === "Escape") reset();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [press, reset]);
+
+  // A walk-in reads out their PIN: it types itself in, one digit at a time.
+  useEffect(() => {
+    if (!walkIn) return;
+    reset();
+    walkIn.pin.split("").forEach((_, i) => {
+      typing.current.push(
+        setTimeout(() => {
+          const part = walkIn.pin.slice(0, i + 1);
+          setDigits(part);
+          if (part.length === 4) lookup(part);
+        }, 180 * (i + 1)),
+      );
+    });
+  }, [walkIn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back to the keypad a while after giving.
+  useEffect(() => {
+    if (!done) return;
+    const id = setTimeout(reset, 8000);
+    return () => clearTimeout(id);
+  }, [done, reset]);
+
+  const customer = found ? customerOf(s, found) : null;
+  const card = found ? cardOf(s, found) : null;
+  const reward = card ? readyReward(card) : null;
+  const rewardTitle = reward ? (demoOffer(lang).rewards.find((r) => r.id === reward.id)?.rewardTitle ?? reward.rewardTitle) : "";
+  const offerTitle = lang === "gu" ? DEMO_OFFER.titleGu! : DEMO_OFFER.title;
+
+  function giveStamp() {
+    if (!found || !customer) return;
+    const id = demoStamp(found);
+    if (!id) return;
+    const after = cardOf(s, found).currentStamps + 1;
+    setDone({ requestId: id, title: t("counter.done", { name: customer.name }), sub: t("counter.doneCard", { n: after, total: DEMO_OFFER.totalStamps, card: offerTitle }) });
+  }
+
+  function giveReward() {
+    if (!found || !customer || !reward) return;
+    const id = demoGiveReward(found, reward.id);
+    if (!id) return;
+    setDone({ requestId: id, title: w("rewardDone", { name: customer.name }), sub: rewardTitle });
+  }
 
   return (
-    <li className={cx("ticket queue-enter overflow-hidden", isMe && "ring-2 ring-accent/50")}>
-      <div className="flex items-start gap-4 px-5 py-4">
-        <span
-          className={cx(
-            "inline-flex size-11 shrink-0 items-center justify-center rounded-full",
-            r.type === "STAMP" ? "bg-accent/10 text-accent" : "bg-approve-soft text-approve",
-          )}
-        >
-          {r.type === "STAMP" ? <IceCreamCone className="size-5" aria-hidden /> : <Gift className="size-5" aria-hidden />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[17px] font-semibold">{c?.name}</p>
-          <p className={cx("mt-0.5 text-sm text-stone", gu)}>
-            {r.type === "STAMP" ? w("stampReq") : `${w("redeemReq")}: ${reward?.rewardTitle ?? ""}`} ·{" "}
-            <span className="num">
-              {card.currentStamps}/{DEMO_OFFER.totalStamps}
-            </span>{" "}
-            · {mins < 1 ? w("justNow") : w("minAgo", { n: mins })}
-          </p>
-        </div>
+    <section className="ticket overflow-hidden" aria-label={t("counter.title")}>
+      <div className="pin-card relative overflow-hidden px-6 pb-6 pt-5 text-accent-ink">
+        <span aria-hidden className="pin-blob pin-blob-a" />
+        <h2 className={cx("relative flex items-center gap-2 text-xl font-semibold tracking-tight", gu)}>
+          <KeyRound className="size-5" aria-hidden />
+          {t("counter.title")}
+        </h2>
+        <p className={cx("relative mt-1 text-[15px] opacity-90", gu)}>{t("counter.hint")}</p>
+        <PinBoxes digits={digits} shake={shake} active={!found && !done} label={t("counter.pinLabel")} />
       </div>
-      <div className="grid grid-cols-2 gap-2 border-t border-line px-5 py-3">
-        <Button variant="decline" onClick={() => onAct(r, "decline")}>
-          <X className="size-4" aria-hidden />
-          <span className={gu}>{w("decline")}</span>
-        </Button>
-        <Button variant="approve" onClick={() => onAct(r, "approve")} disabled={!canGive}>
-          <Check className="size-4" aria-hidden />
-          <span className={gu}>{r.type === "STAMP" ? w("accept") : w("give")}</span>
-        </Button>
+
+      <div className="px-5 py-5 sm:px-6">
+        {error ? (
+          <Notice tone="error" className={cx("mb-4", gu)}>
+            {error}
+          </Notice>
+        ) : null}
+
+        {done ? (
+          <div className="flex flex-col items-center py-2 text-center" role="status">
+            <span className="pin-pop flex size-16 items-center justify-center rounded-full bg-approve text-white shadow-lg">
+              <Check className="size-9" strokeWidth={3} aria-hidden />
+            </span>
+            <p className={cx("mt-4 text-xl font-semibold", gu)}>{done.title}</p>
+            <p className={cx("num mt-1 text-[15px] text-stone", gu)}>{done.sub}</p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Button size="lg" className="min-w-48" onClick={reset}>
+                <span className={gu}>{t("counter.next")}</span>
+              </Button>
+              <Button
+                size="lg"
+                variant="secondary"
+                onClick={() => {
+                  demoUndo(done.requestId);
+                  reset();
+                }}
+              >
+                <span className={gu}>{w("undo")}</span>
+              </Button>
+            </div>
+          </div>
+        ) : customer && card ? (
+          <div className="flex flex-col gap-5">
+            <div className="flex items-center gap-3.5">
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-semibold text-accent-ink">
+                {customer.name.charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-lg font-semibold">{customer.name}</p>
+                <p className={cx("num text-sm text-stone", gu)}>
+                  {customer.phone} · {t("counter.visits", { n: customer.visits })}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl border border-accent bg-accent/[0.08] px-4 py-3 ring-1 ring-accent">
+              <Stamp className="size-5 shrink-0 text-accent" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className={cx("block truncate text-[15px] font-medium", gu)}>{offerTitle}</span>
+                <span className="mt-1.5 flex items-center gap-2">
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/[0.07]">
+                    <span className="block h-full rounded-full bg-accent" style={{ width: `${(card.currentStamps / DEMO_OFFER.totalStamps) * 100}%` }} />
+                  </span>
+                  <span className={cx("num shrink-0 text-xs text-stone", gu)}>
+                    {t("counter.stamps", { n: card.currentStamps, total: DEMO_OFFER.totalStamps })}
+                  </span>
+                </span>
+              </span>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {card.currentStamps < DEMO_OFFER.totalStamps ? (
+                <Button size="lg" variant="accent" onClick={giveStamp}>
+                  <Stamp className="size-5" aria-hidden />
+                  <span className={gu}>{t("counter.give")}</span>
+                </Button>
+              ) : null}
+              {reward ? (
+                <Button size="lg" variant="approve" onClick={giveReward}>
+                  <Gift className="size-5" aria-hidden />
+                  <span className={gu}>{w("giveReward", { reward: rewardTitle })}</span>
+                </Button>
+              ) : null}
+              <Button size="lg" variant="secondary" onClick={reset}>
+                <span className={gu}>{t("counter.cancel")}</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <PinKeypad onPress={press} />
+        )}
       </div>
-    </li>
+    </section>
   );
 }

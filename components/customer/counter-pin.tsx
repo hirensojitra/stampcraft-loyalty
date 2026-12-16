@@ -28,7 +28,6 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
   const mounted = useMounted();
   const [view, setView] = useState<(PinView & { at: number }) | null>(null);
   const [failed, setFailed] = useState(false);
-  const [big, setBig] = useState(false);
   const loading = useRef(false);
 
   const load = useCallback(async () => {
@@ -63,20 +62,6 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
     if ((secondsLeft !== null && secondsLeft <= 1) || (waitLeft !== null && waitLeft <= 0)) void load();
   }, [secondsLeft !== null && secondsLeft <= 1, waitLeft !== null && waitLeft <= 0, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the screen on while the PIN is shown big.
-  useEffect(() => {
-    if (!big || !view?.pin) return;
-    let lock: { release: () => Promise<void> } | null = null;
-    const nav = navigator as Navigator & { wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> } };
-    nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => undefined);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setBig(false);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      void lock?.release().catch(() => undefined);
-    };
-  }, [big, view?.pin]);
-
   if (failed && !view) {
     return (
       <div className="ticket flex items-center justify-between gap-3 px-4 py-3">
@@ -105,7 +90,33 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
     return null;
   }
 
-  const digits = view?.pin ? view.pin.split("") : null;
+  return <PinCard pin={view?.pin ?? null} expiresAt={view?.expiresAt ?? null} />;
+}
+
+/** The PIN itself: four tiles, a countdown ring, and a full-screen view. Also used by the demo. */
+export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: string | null }) {
+  const { t, lang } = useI18n();
+  const gu = lang === "gu" ? "font-gu" : "";
+  const now = useNow(1000);
+  const mounted = useMounted();
+  const [big, setBig] = useState(false);
+  const secondsLeft = expiresAt ? Math.max(0, (Date.parse(expiresAt) - now) / 1000) : null;
+
+  // Keep the screen on while the PIN is shown big.
+  useEffect(() => {
+    if (!big || !pin) return;
+    let lock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & { wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> } };
+    nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => undefined);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setBig(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [big, pin]);
+
+  const digits = pin ? pin.split("") : null;
   const progress = secondsLeft !== null ? secondsLeft / PIN_SECONDS : 1;
   const ring = 2 * Math.PI * 15;
 
@@ -113,7 +124,7 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
     <section
       className="pin-card relative overflow-hidden rounded-[28px] px-5 pb-5 pt-4 text-accent-ink shadow-[0_18px_40px_-22px_var(--accent)]"
       aria-labelledby="pin-title"
-      data-pin={view?.pin ?? ""}
+      data-pin={pin ?? ""}
     >
       <span aria-hidden className="pin-blob pin-blob-a" />
       <span aria-hidden className="pin-blob pin-blob-b" />
@@ -139,7 +150,7 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
       <div className="relative mt-4 flex justify-center gap-2.5" role="img" aria-label={digits ? t("pin.aria", { digits: digits.join(" ") }) : t("pin.loading")}>
         {(digits ?? ["", "", "", ""]).map((d, i) => (
           <span
-            key={`${view?.pin ?? "x"}-${i}`}
+            key={`${pin ?? "x"}-${i}`}
             aria-hidden
             className={cx(
               "num flex h-[78px] w-[62px] items-center justify-center rounded-2xl bg-white text-[44px] font-bold leading-none text-ink shadow-[0_6px_0_rgba(0,0,0,0.12)]",
