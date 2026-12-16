@@ -234,6 +234,15 @@ function rewardMessage(config: WaConfig, p: { phone: string; customerName: strin
   };
 }
 
+/** Last four digits only, so logs don't hold customers' full numbers. */
+const maskPhone = (phone: string) => `+91 ••••••${phone.slice(-4)}`;
+
+/**
+ * Sign-in codes are never written to the logs unless this is a development server or
+ * LOG_OTP_CODES=true is set (for local testing only, never on the live server).
+ */
+const logCodes = () => process.env.NODE_ENV === "development" || process.env.LOG_OTP_CODES === "true";
+
 function printMock(lines: string[]) {
   console.info(
     `\n┌──────────────── WHATSAPP MOCK ────────────────\n` +
@@ -248,7 +257,7 @@ function printMock(lines: string[]) {
 export async function sendOtpMessage(phone: string, otp: string, lang: Lang, shopId?: string): Promise<void> {
   const config = await getWaConfig();
   if (config.mockMode) {
-    printMock([`OTP for +91 ${phone}: ${otp}   (lang: ${lang})`]);
+    printMock([logCodes() ? `OTP for +91 ${phone}: ${otp}   (lang: ${lang})` : `OTP for ${maskPhone(phone)}: code not logged   (lang: ${lang})`]);
     await logMessage({ shopId, kind: "OTP", status: "MOCK", phone });
     return;
   }
@@ -288,7 +297,7 @@ export async function sendRewardAlert(params: {
       return;
     }
     if (config.mockMode) {
-      console.info(`[whatsapp mock] reward alert → +91 ${params.phone}: "${params.rewardTitle}" at ${params.shopName}`);
+      console.info(`[whatsapp mock] reward alert → ${maskPhone(params.phone)}: "${params.rewardTitle}" at ${params.shopName}`);
       await logMessage({ shopId: params.shopId, kind: "REWARD", status: "MOCK", phone: params.phone });
       return;
     }
