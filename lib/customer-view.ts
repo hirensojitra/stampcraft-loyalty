@@ -5,6 +5,7 @@ import { HttpError } from "./http";
 import { cooldownRemaining, expireStale } from "./stamps";
 import { toCardState, toPublicOffer, toPublicShop } from "./serialize";
 import { expireWins, recentWinners, toWinItem } from "./wins";
+import { expireScratchCards } from "./scratch";
 import type { PublicMenuSection } from "./types";
 import { showDevMockBanner } from "./whatsapp";
 import type { CustomerClaims } from "./jwt";
@@ -111,6 +112,8 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
       milestones: [...shop.scratchMilestones].sort((a, b) => a - b),
       limitCount: shop.scratchLimitCount,
       limitPeriod: shop.scratchLimitPeriod === "week" ? "week" : "day",
+      expiryHours: shop.scratchExpiryHours,
+      style: shop.scratchStyle,
     };
   }
   if (view.shop.modules.menu) view.menu = await publicMenu(shop.id);
@@ -148,14 +151,20 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
 
   for (const card of customer.cards) view.cards[card.offerId] = toCardState(card);
   await expireWins({ customerId: customer.id });
+  if (view.shop.modules.scratch) await expireScratchCards({ customerId: customer.id });
   const [wins, scratch] = await Promise.all([
     prisma.win.findMany({ where: { customerId: customer.id, status: { not: "CANCELLED" } }, orderBy: { wonAt: "desc" }, take: 50 }),
     view.shop.modules.scratch
-      ? prisma.scratchCard.findMany({ where: { customerId: customer.id, scratchedAt: null }, orderBy: { createdAt: "asc" } })
+      ? prisma.scratchCard.findMany({ where: { customerId: customer.id, scratchedAt: null, expiredAt: null }, orderBy: { createdAt: "asc" } })
       : Promise.resolve([]),
   ]);
   view.wins = wins.map(toWinItem);
-  view.scratchCards = scratch.map((c) => ({ id: c.id, reason: c.reason === "bonus" ? "bonus" : "visit", createdAt: c.createdAt.toISOString() }));
+  view.scratchCards = scratch.map((c) => ({
+    id: c.id,
+    reason: c.reason === "bonus" ? "bonus" : "visit",
+    createdAt: c.createdAt.toISOString(),
+    expiresAt: c.expiresAt?.toISOString() ?? null,
+  }));
   for (const p of pending) {
     view.pending[p.offerId] = { id: p.id, type: p.type, rewardId: p.rewardId, expiresAt: p.expiresAt.toISOString() };
   }

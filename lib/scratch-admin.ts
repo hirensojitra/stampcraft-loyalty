@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { HttpError } from "./http";
+import { expireScratchCards } from "./scratch";
 
 /** Active prizes together can't promise more than a 100% chance. */
 export async function assertChanceFits(shopId: string, chance: number, exceptId?: string) {
@@ -13,7 +14,8 @@ export async function assertChanceFits(shopId: string, chance: number, exceptId?
 }
 
 export async function scratchAdminView(shopId: string) {
-  const [shop, prizes, given, scratched, won, redeemed] = await Promise.all([
+  await expireScratchCards({ shopId });
+  const [shop, prizes, given, scratched, won, redeemed, expired] = await Promise.all([
     prisma.shop.findUniqueOrThrow({
       where: { id: shopId },
       select: {
@@ -24,6 +26,8 @@ export async function scratchAdminView(shopId: string) {
         scratchMilestones: true,
         scratchLimitCount: true,
         scratchLimitPeriod: true,
+        scratchExpiryHours: true,
+        scratchStyle: true,
       },
     }),
     prisma.scratchPrize.findMany({
@@ -35,11 +39,12 @@ export async function scratchAdminView(shopId: string) {
     prisma.scratchCard.count({ where: { shopId, scratchedAt: { not: null } } }),
     prisma.scratchCard.count({ where: { shopId, isWin: true, scratchedAt: { not: null } } }),
     prisma.win.count({ where: { shopId, source: "SCRATCH_CARD", status: "REDEEMED" } }),
+    prisma.scratchCard.count({ where: { shopId, expiredAt: { not: null } } }),
   ]);
   return {
     settings: shop,
     prizes: prizes.map(({ _count, ...p }) => ({ ...p, createdAt: p.createdAt.toISOString(), won: _count.cards })),
-    stats: { given, scratched, waiting: given - scratched, won, lost: scratched - won, redeemed },
+    stats: { given, scratched, waiting: given - scratched - expired, won, lost: scratched - won, redeemed, expired },
   };
 }
 

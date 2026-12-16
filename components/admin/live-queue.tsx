@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatRupees } from "@/lib/stamp-rules";
 import { BadgeCheck, Gift, Stamp, Volume2, VolumeX } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
@@ -293,6 +294,19 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
                         placeholder="0"
                         className="num h-11 rounded-xl border border-line bg-card px-3 text-[15px] focus:border-ink focus:outline-none"
                       />
+                      {!isRedeem && item.offer.instantAmount != null ? (
+                        <span
+                          className={cx(
+                            "num text-xs",
+                            Number(draft.bill) > item.offer.instantAmount ? "font-medium text-approve" : "text-stone",
+                            gu,
+                          )}
+                        >
+                          {Number(draft.bill) > item.offer.instantAmount
+                            ? t("queue.instantOn")
+                            : t("queue.instantHint", { amount: formatRupees(item.offer.instantAmount) })}
+                        </span>
+                      ) : null}
                     </label>
                     <label className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className={cx("text-xs font-medium text-stone", gu)}>

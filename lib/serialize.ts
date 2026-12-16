@@ -49,6 +49,8 @@ export function toPublicOffer(offer: Offer & { rewards: OfferReward[] }): Public
     totalStamps: offer.totalStamps,
     stampIcon: offer.stampIcon,
     welcomeStamps: offer.welcomeStamps,
+    waitHours: offer.waitHours,
+    instantAmount: offer.instantAmount,
     rewards: [...offer.rewards]
       .sort((a, b) => a.stampsRequired - b.stampsRequired)
       .map((r) => ({
@@ -90,7 +92,7 @@ export function toQueueItem(req: QueueRequest): QueueItem {
     status: req.status,
     createdAt: req.createdAt.toISOString(),
     expiresAt: req.expiresAt.toISOString(),
-    offer: { id: req.offer.id, title: req.offer.title, totalStamps: req.offer.totalStamps },
+    offer: { id: req.offer.id, title: req.offer.title, totalStamps: req.offer.totalStamps, instantAmount: req.offer.instantAmount },
     reward: req.reward
       ? { id: req.reward.id, rewardTitle: req.reward.rewardTitle, stampsRequired: req.reward.stampsRequired }
       : null,

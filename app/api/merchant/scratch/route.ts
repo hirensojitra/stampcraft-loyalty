@@ -25,6 +25,8 @@ export const PATCH = handle(async (req: Request) => {
       scratchMilestones: body.scratchMilestones ? [...new Set(body.scratchMilestones)].sort((a, b) => a - b) : undefined,
       scratchLimitCount: body.scratchLimitCount,
       scratchLimitPeriod: body.scratchLimitPeriod,
+      scratchExpiryHours: body.scratchExpiryHours,
+      scratchStyle: body.scratchStyle,
     },
   });
   return json(await scratchAdminView(user.shopId));

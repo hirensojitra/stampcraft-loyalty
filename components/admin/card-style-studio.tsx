@@ -30,6 +30,8 @@ const SAMPLE_OFFER: PublicOffer = {
   bannerUrl: null,
   totalStamps: 8,
   stampIcon: "star",
+  waitHours: null,
+  instantAmount: null,
   welcomeStamps: 0,
   rewards: [
     { id: "sample-4", stampsRequired: 4, rewardTitle: "10% off your next visit", rewardNote: null, imageUrl: null },

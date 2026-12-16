@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { describeRule, offerRule } from "@/lib/stamp-rules";
 import { Star } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
 import { skinProps } from "@/lib/color";
@@ -8,7 +9,7 @@ import { SKINS } from "@/lib/skins";
 import type { CustomerView, PublicOffer, RealtimeEvent, RequestType, ScratchResult, WinItem } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
-import { Button, Notice, Sheet, cx, useNow, useToast } from "../ui";
+import { Button, Notice, Sheet, cx, useMounted, useNow, useToast } from "../ui";
 import { ShopFooter } from "./shop-footer";
 import { NameForm, VerifyForm } from "./verify-form";
 import { ConfettiBurst, HomeScreenTip, JoinPitch } from "./card-extras";
@@ -38,6 +39,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const now = useNow(1000);
+  const mounted = useMounted();
 
   const [view, setView] = useState(initialView);
   const [cooldownUntil, setCooldownUntil] = useState<UntilMap>(() => toUntil(initialView.cooldowns));
@@ -166,8 +168,16 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
     });
 
     if (event.status === "APPROVED" && event.requestType === "STAMP") {
-      if (shop.cooldownHours > 0) {
-        setCooldownUntil((c) => ({ ...c, [event.offerId]: Date.now() + shop.cooldownHours * 3600 * 1000 }));
+      // The server says how long until the next stamp (a big bill can mean no wait at all).
+      const waitSeconds = event.waitSeconds ?? shop.cooldownHours * 3600;
+      if (waitSeconds > 0) {
+        setCooldownUntil((c) => ({ ...c, [event.offerId]: Date.now() + waitSeconds * 1000 }));
+      } else {
+        setCooldownUntil((c) => {
+          const next = { ...c };
+          delete next[event.offerId];
+          return next;
+        });
       }
       if (event.card && event.card.currentStamps > 0) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
       // Did this stamp win a reward? Then it's a big moment, not a toast.
@@ -336,7 +346,9 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                       (r) => stamps >= r.stampsRequired && !card?.redeemedRewardIds.includes(r.id),
                     );
                     const blockedFull = stamps >= offer.totalStamps && readyReward;
-                    const cooldownLeft = Math.max(0, Math.ceil(((cooldownUntil[offer.id] ?? 0) - now) / 1000));
+                    // Rounded, not ceiled: "now" and the end time are read a moment apart, and ceiling
+                    // that gap made the server and the browser disagree by a second.
+                    const cooldownLeft = Math.max(0, Math.round(((cooldownUntil[offer.id] ?? 0) - now) / 1000));
                     const isBusy = busy?.offerId === offer.id;
                     const pendingLeft = pending ? Math.max(0, Math.ceil((new Date(pending.expiresAt).getTime() - now) / 1000)) : 0;
 
@@ -369,7 +381,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                               <p className={cx("text-[15px] font-medium", gu)}>{t("card.waiting")}</p>
                             </div>
                             <p className={cx("mt-1.5 pl-[22px] text-sm text-stone", gu)}>
-                              {t("card.waitingHint", { time: formatDuration(pendingLeft) })}
+                              {t("card.waitingHint", { time: mounted ? formatDuration(pendingLeft) : "…" })}
                             </p>
                           </div>
                         ) : pending?.type === "REDEEM" ? (
@@ -390,6 +402,13 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                             </span>
                           </Button>
                         )}
+                        <ul className={cx("mt-3 space-y-0.5 text-center text-sm text-stone", gu)}>
+                          {describeRule(t, offerRule(offer, shop.cooldownHours)).map((line) => (
+                            <li key={line} className="num">
+                              {line}
+                            </li>
+                          ))}
+                        </ul>
                         {errors[offer.id] ? (
                           <Notice tone="error" className={cx("mt-3", gu)}>
                             {errors[offer.id]}

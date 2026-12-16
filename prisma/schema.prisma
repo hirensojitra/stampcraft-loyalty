@@ -144,6 +144,10 @@ model Shop {
   scratchLimitCount  Int     @default(1)
   /// "day" (24 hours) or "week" (7 days)
   scratchLimitPeriod String  @default("day")
+  /// Hours a customer has to scratch a new card before it expires
+  scratchExpiryHours Int     @default(12)
+  /// How the scratch card looks (an id from lib/scratch-styles.ts)
+  scratchStyle       String  @default("silver")
   /// Days a won reward stays claimable (null = never expires)
   winExpiryDays      Int?
 
@@ -162,6 +166,7 @@ model Shop {
   scratchCards      ScratchCard[]
   menuSections      MenuSection[]
   menuItems         MenuItem[]
+  stampRules        StampRule[]
 }
 
 model User {
@@ -198,6 +203,10 @@ model Offer {
   stampIcon     String   @default("stamp")
   /// Stamps a brand-new customer starts with (a head start; always below the first reward)
   welcomeStamps Int      @default(0)
+  /// Stamp rule: hours a customer waits between stamps (null = the shop's old cooldownHours)
+  waitHours     Int?
+  /// Stamp rule: a bill above this amount (₹) lets the customer get the next stamp without waiting
+  instantAmount Int?
   isActive      Boolean  @default(true)
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
@@ -547,6 +556,10 @@ model ScratchCard {
   prizeImageUrl String?
   createdAt     DateTime      @default(now())
   scratchedAt   DateTime?
+  /// After this an unscratched card can't be played (null = cards from before expiry existed)
+  expiresAt     DateTime?
+  /// Set once an unscratched card ran out of time (its prize goes back into stock)
+  expiredAt     DateTime?
   winId         String?
 
   @@index([customerId, scratchedAt])
@@ -585,4 +598,17 @@ model MenuItem {
   sortOrder   Int         @default(0)
 
   @@index([sectionId, sortOrder])
+}
+
+/// A stamp rule the owner saved to reuse on offers. Ready-made rules live in lib/stamp-rules.ts.
+model StampRule {
+  id            String   @id @default(cuid())
+  shopId        String
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name          String
+  waitHours     Int
+  instantAmount Int?
+  createdAt     DateTime @default(now())
+
+  @@index([shopId])
 }

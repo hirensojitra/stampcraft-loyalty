@@ -6,6 +6,7 @@ import { Gift, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { accentStyle } from "@/lib/color";
 import { STAMP_ICONS } from "@/lib/validation";
+import { describeRule, offerRule } from "@/lib/stamp-rules";
 import type { PublicOffer } from "@/lib/types";
 import { useCroppedUpload } from "./image-crop";
 import { useAccount } from "../account/account-context";
@@ -14,6 +15,7 @@ import { StampCard, offerTitle } from "../stamp-card";
 import { StampIcon } from "../stamp-icon";
 import { Button, Field, Input, Notice, Switch, Textarea, cx, useToast } from "../ui";
 import { AccentPicker } from "./accent-picker";
+import { type SavedRule, StampRulePicker } from "./stamp-rule-picker";
 
 interface OfferRow extends PublicOffer {
   isActive: boolean;
@@ -39,6 +41,8 @@ interface Draft {
   totalStamps: number;
   stampIcon: string;
   welcomeStamps: number;
+  waitHours: number;
+  instantAmount: number | null;
   isActive: boolean;
   sortOrder: number;
   rewards: RewardDraft[];
@@ -47,8 +51,10 @@ interface Draft {
 let keySeq = 0;
 const newKey = () => `r${++keySeq}`;
 
-function emptyDraft(sortOrder: number): Draft {
+function emptyDraft(sortOrder: number, waitHours: number): Draft {
   return {
+    waitHours,
+    instantAmount: null,
     title: "",
     titleGu: "",
     description: "",
@@ -62,8 +68,9 @@ function emptyDraft(sortOrder: number): Draft {
   };
 }
 
-function toDraft(o: OfferRow): Draft {
+function toDraft(o: OfferRow, shopCooldownHours: number): Draft {
   return {
+    ...offerRule(o, shopCooldownHours),
     id: o.id,
     title: o.title,
     titleGu: o.titleGu ?? "",
@@ -85,7 +92,7 @@ function toDraft(o: OfferRow): Draft {
   };
 }
 
-export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
+export function OffersBuilder({ initialAccent, shopCooldownHours }: { initialAccent: string; shopCooldownHours: number }) {
   const { t, lang } = useI18n();
   const account = useAccount();
   const photosAllowed = account?.limits.rewardImages ?? true;
@@ -94,6 +101,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
   const gu = lang === "gu" ? "font-gu" : "";
 
   const [offers, setOffers] = useState<OfferRow[] | null>(null);
+  const [savedRules, setSavedRules] = useState<SavedRule[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [accent, setAccent] = useState(initialAccent);
   const [savedAccent, setSavedAccent] = useState(initialAccent);
@@ -109,8 +117,12 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
   const editorRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
-    const res = await api<{ offers: OfferRow[] }>("/api/merchant/offers");
+    const [res, rules] = await Promise.all([
+      api<{ offers: OfferRow[] }>("/api/merchant/offers"),
+      api<{ rules: SavedRule[] }>("/api/merchant/stamp-rules").catch(() => ({ rules: [] as SavedRule[] })),
+    ]);
     setOffers(res.offers);
+    setSavedRules(rules.rules);
   }, []);
 
   useEffect(() => {
@@ -192,6 +204,8 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
       totalStamps: draft.totalStamps,
       stampIcon: draft.stampIcon,
       welcomeStamps: draft.welcomeStamps,
+      waitHours: draft.waitHours,
+      instantAmount: draft.waitHours > 0 ? draft.instantAmount : null,
       isActive: draft.isActive,
       sortOrder: draft.sortOrder,
       rewards: [...draft.rewards]
@@ -231,6 +245,8 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
         totalStamps: draft.totalStamps,
         stampIcon: draft.stampIcon,
         welcomeStamps: draft.welcomeStamps,
+        waitHours: draft.waitHours,
+        instantAmount: draft.instantAmount,
         rewards: [...draft.rewards]
           .sort((a, b) => a.stampsRequired - b.stampsRequired)
           .map((r) => ({
@@ -260,7 +276,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("offers.title")}</h1>
         {!draft ? (
-          <Button onClick={() => openEditor(emptyDraft(offers?.length ?? 0))}>
+          <Button onClick={() => openEditor(emptyDraft(offers?.length ?? 0, shopCooldownHours))}>
             <Plus className="size-4" aria-hidden />
             <span className={gu}>{t("offers.new")}</span>
           </Button>
@@ -289,6 +305,11 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                     <p className={cx("num mt-1 text-sm text-stone", gu)}>
                       {o.totalStamps} {t("card.stamps")}, {t("offers.cards", { n: o.cardCount })}
                     </p>
+                    {describeRule(t, offerRule(o, shopCooldownHours)).map((line) => (
+                      <p key={line} className={cx("num mt-0.5 text-sm text-stone", gu)}>
+                        {line}
+                      </p>
+                    ))}
                   </div>
                   <Switch checked={o.isActive} onChange={(v) => void toggleActive(o, v)} label={t("offers.fieldActive")} />
                 </div>
@@ -300,7 +321,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                     </li>
                   ))}
                 </ul>
-                <Button variant="secondary" size="sm" className="mt-4 h-11" onClick={() => openEditor(toDraft(o))}>
+                <Button variant="secondary" size="sm" className="mt-4 h-11" onClick={() => openEditor(toDraft(o, shopCooldownHours))}>
                   <Pencil className="size-4" aria-hidden />
                   <span className={gu}>{t("common.edit")}</span>
                 </Button>
@@ -378,6 +399,14 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                 )}
               </Field>
             </div>
+
+            <StampRulePicker
+              key={draft.id ?? "new"}
+              value={{ waitHours: draft.waitHours, instantAmount: draft.instantAmount }}
+              onChange={(rule) => patch(rule)}
+              savedRules={savedRules}
+              onSavedRulesChange={setSavedRules}
+            />
 
             <fieldset>
               <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("offers.fieldIcon")}</legend>

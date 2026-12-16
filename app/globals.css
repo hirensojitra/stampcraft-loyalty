@@ -382,3 +382,28 @@ body {
     animation: none;
   }
 }
+
+/* Scratch cards: a shine that sweeps over a fresh card, a hand that shows what to do,
+   and a pulse when the card is a win. */
+.scratch-shine {
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+  animation: scratch-shine 3.2s ease-in-out infinite;
+}
+@keyframes scratch-shine {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  55%, 100% { transform: translateX(340%) skewX(-18deg); }
+}
+.scratch-hand { animation: scratch-hand 1.8s ease-in-out infinite; }
+@keyframes scratch-hand {
+  0%, 100% { transform: translate(-34px, 4px) rotate(-14deg); }
+  50% { transform: translate(34px, -6px) rotate(10deg); }
+}
+.scratch-win { animation: scratch-win 0.9s ease-out 2; }
+@keyframes scratch-win {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.025); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scratch-shine, .scratch-hand, .scratch-win { animation: none; }
+  .scratch-shine { display: none; }
+}

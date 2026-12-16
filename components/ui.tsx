@@ -311,6 +311,16 @@ export const useToast = () => useContext(ToastContext);
 // ─── Hooks ───────────────────────────────────────────────────────────────
 
 /** Re-renders every `intervalMs` and returns the current timestamp. */
+/**
+ * False on the server and in the first browser render, true after that. Text that counts
+ * down to a fixed time waits for it, so the server and the browser render the same page.
+ */
+export function useMounted(): boolean {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted;
+}
+
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

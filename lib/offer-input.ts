@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { STAMP_ICONS, mediaUrl } from "./validation";
+import { instantAmountInput, waitHoursInput } from "./stamp-rules";
 
 export const rewardInput = z.object({
   id: z.string().max(40).optional(),
@@ -17,6 +18,8 @@ const offerFields = {
   totalStamps: z.number().int().min(2, "At least 2 stamps").max(20, "At most 20 stamps"),
   stampIcon: z.enum(STAMP_ICONS),
   welcomeStamps: z.number().int().min(0).max(5).optional(),
+  waitHours: waitHoursInput.optional(),
+  instantAmount: instantAmountInput.optional(),
   isActive: z.boolean(),
   sortOrder: z.number().int().min(0).max(999),
   rewards: z.array(rewardInput).min(1, "Add at least one reward").max(10),

@@ -6,6 +6,6 @@ export const dynamic = "force-dynamic";
 
 export default async function OffersPage() {
   const user = await requireOwner();
-  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId }, select: { themeAccent: true } });
-  return <OffersBuilder initialAccent={shop.themeAccent} />;
+  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId }, select: { themeAccent: true, cooldownHours: true } });
+  return <OffersBuilder initialAccent={shop.themeAccent} shopCooldownHours={shop.cooldownHours} />;
 }

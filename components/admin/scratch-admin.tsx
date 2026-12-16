@@ -2,9 +2,11 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Gift, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Camera, Check, Gift, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import type { ScratchAdminView } from "@/lib/scratch-admin";
+import { MAX_SCRATCH_EXPIRY_HOURS, SCRATCH_STYLES } from "@/lib/scratch-styles";
+import { ScratchPreview } from "../scratch-preview";
 import { useI18n } from "../i18n-provider";
 import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
 import { useCroppedUpload } from "./image-crop";
@@ -25,6 +27,7 @@ export function ScratchAdmin({ initial }: { initial: ScratchAdminView }) {
   const s = view.settings;
   const [milestones, setMilestones] = useState(s.scratchMilestones.join(", "));
   const [limit, setLimit] = useState(String(s.scratchLimitCount));
+  const [expiry, setExpiry] = useState(String(s.scratchExpiryHours));
   const crop = useCroppedUpload("reward");
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -89,6 +92,7 @@ export function ScratchAdmin({ initial }: { initial: ScratchAdminView }) {
     { key: "scratched", label: t("scratchAdmin.stat.scratched") },
     { key: "won", label: t("scratchAdmin.stat.won") },
     { key: "lost", label: t("scratchAdmin.stat.lost") },
+    { key: "expired", label: t("scratchAdmin.stat.expired") },
     { key: "redeemed", label: t("scratchAdmin.stat.redeemed") },
   ];
 
@@ -116,7 +120,7 @@ export function ScratchAdmin({ initial }: { initial: ScratchAdminView }) {
         </Notice>
       ) : null}
 
-      <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(({ key, label }) => (
           <div key={key} className="ticket px-4 py-3">
             <dt className={cx("text-xs text-stone", gu)}>{label}</dt>
@@ -238,6 +242,37 @@ export function ScratchAdmin({ initial }: { initial: ScratchAdminView }) {
             className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-card px-4 py-3"
             onSubmit={(e) => {
               e.preventDefault();
+              const hours = Math.round(Number(expiry));
+              if (!Number.isFinite(hours) || hours < 1 || hours > MAX_SCRATCH_EXPIRY_HOURS) {
+                setError(t("scratchAdmin.badExpiry"));
+                return;
+              }
+              void saveRules({ scratchExpiryHours: hours });
+            }}
+          >
+            <div className="min-w-0 flex-1 basis-56">
+              <p className={cx("text-[15px] font-medium", gu)}>{t("scratchAdmin.expiry")}</p>
+              <p className={cx("text-sm text-stone", gu)}>{t("scratchAdmin.expiryHint")}</p>
+              <Input
+                type="number"
+                min={1}
+                max={MAX_SCRATCH_EXPIRY_HOURS}
+                inputMode="numeric"
+                className="num mt-2 w-28"
+                value={expiry}
+                onChange={(e) => setExpiry(e.target.value)}
+                aria-label={t("scratchAdmin.expiry")}
+              />
+            </div>
+            <Button type="submit" variant="secondary" disabled={busy}>
+              <span className={gu}>{t("common.save")}</span>
+            </Button>
+          </form>
+
+          <form
+            className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-card px-4 py-3"
+            onSubmit={(e) => {
+              e.preventDefault();
               const list = milestones
                 .split(/[\s,]+/)
                 .map((x) => Math.round(Number(x)))
@@ -255,6 +290,36 @@ export function ScratchAdmin({ initial }: { initial: ScratchAdminView }) {
               <span className={gu}>{t("common.save")}</span>
             </Button>
           </form>
+        </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className={cx("text-lg font-semibold", gu)}>{t("scratchAdmin.look")}</h2>
+        <p className={cx("mt-0.5 text-sm text-stone", gu)}>{t("scratchAdmin.lookHint")}</p>
+        <div role="radiogroup" aria-label={t("scratchAdmin.look")} className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {SCRATCH_STYLES.map((style) => {
+            const selected = s.scratchStyle === style.id;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={busy}
+                onClick={() => !selected && void saveRules({ scratchStyle: style.id })}
+                className={cx(
+                  "flex flex-col gap-2 rounded-2xl border p-2 text-left transition-colors",
+                  selected ? "border-accent bg-accent/[0.08] ring-1 ring-accent" : "border-line bg-card hover:border-line-strong",
+                )}
+              >
+                <ScratchPreview styleId={style.id} label={t("scratch.scratchHere")} />
+                <span className={cx("flex items-center gap-1.5 px-1 pb-0.5 text-sm font-medium", gu)}>
+                  {selected ? <Check className="size-4 shrink-0 text-accent" aria-hidden /> : null}
+                  {t(style.nameKey)}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

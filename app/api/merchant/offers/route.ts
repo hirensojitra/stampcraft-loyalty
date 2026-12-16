@@ -24,6 +24,8 @@ export const GET = handle(async () => {
       totalStamps: o.totalStamps,
       stampIcon: o.stampIcon,
       welcomeStamps: o.welcomeStamps,
+      waitHours: o.waitHours,
+      instantAmount: o.instantAmount,
       isActive: o.isActive,
       sortOrder: o.sortOrder,
       cardCount: o._count.cards,
@@ -65,6 +67,8 @@ export const POST = handle(async (req: Request) => {
       totalStamps: body.totalStamps,
       stampIcon: body.stampIcon,
       welcomeStamps: body.welcomeStamps ?? 0,
+      waitHours: body.waitHours ?? null,
+      instantAmount: body.instantAmount ?? null,
       isActive: body.isActive,
       sortOrder: body.sortOrder,
       rewards: {

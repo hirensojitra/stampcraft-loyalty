@@ -60,6 +60,7 @@ export async function grantScratchCards(
   }
   for (const m of shop.scratchMilestones) if (m > args.from && m <= args.to) reasons.push("bonus");
 
+  const expiresAt = new Date(Date.now() + Math.max(1, shop.scratchExpiryHours) * 3600 * 1000);
   for (const reason of reasons) {
     const prize = await pickPrize(tx, shop.id);
     await tx.scratchCard.create({
@@ -72,22 +73,54 @@ export async function grantScratchCards(
         isWin: Boolean(prize),
         prizeTitle: prize?.title ?? null,
         prizeImageUrl: prize?.imageUrl ?? null,
+        expiresAt,
       },
     });
   }
   return reasons.length;
 }
 
+/**
+ * Marks unscratched cards whose time ran out as expired. A prize with limited stock that
+ * was held for such a card goes back into stock.
+ */
+export async function expireScratchCards(where: { shopId?: string; customerId?: string; id?: string }) {
+  const due = await prisma.scratchCard.findMany({
+    where: { ...where, scratchedAt: null, expiredAt: null, expiresAt: { lte: new Date() } },
+    select: { id: true, prizeId: true },
+  });
+  for (const card of due) {
+    await prisma.$transaction(async (tx) => {
+      const marked = await tx.scratchCard.updateMany({ where: { id: card.id, scratchedAt: null, expiredAt: null }, data: { expiredAt: new Date() } });
+      if (marked.count && card.prizeId) {
+        await tx.scratchPrize.updateMany({ where: { id: card.prizeId, stock: { not: null } }, data: { stock: { increment: 1 } } });
+      }
+    });
+  }
+  return due.length;
+}
+
+const expiredError = () => new HttpError(410, "This scratch card has expired", "SCRATCH_EXPIRED");
+
 /** The customer scratches a card: reveal the outcome and, for a win, add it to Winners. */
 export async function scratchCard(args: { shop: Shop; customerId: string; cardId: string }): Promise<ScratchResult> {
   const card = await prisma.scratchCard.findFirst({ where: { id: args.cardId, shopId: args.shop.id, customerId: args.customerId } });
   if (!card) throw new HttpError(404, "Scratch card not found", "NOT_FOUND");
+  if (!card.scratchedAt && (card.expiredAt || (card.expiresAt && card.expiresAt.getTime() <= Date.now()))) {
+    await expireScratchCards({ id: card.id });
+    throw expiredError();
+  }
 
   const result = await prisma.$transaction(async (tx) => {
-    const claimed = await tx.scratchCard.updateMany({ where: { id: card.id, scratchedAt: null }, data: { scratchedAt: new Date() } });
+    const now = new Date();
+    const claimed = await tx.scratchCard.updateMany({
+      where: { id: card.id, scratchedAt: null, expiredAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      data: { scratchedAt: now },
+    });
     if (claimed.count === 0) {
       // Already scratched (a second tap or another tab): show the same outcome again.
       const done = await tx.scratchCard.findUniqueOrThrow({ where: { id: card.id } });
+      if (!done.scratchedAt) throw expiredError();
       const win = done.winId ? await tx.win.findUnique({ where: { id: done.winId } }) : null;
       return { win, fresh: false };
     }

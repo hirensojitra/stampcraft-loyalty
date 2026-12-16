@@ -26,6 +26,8 @@ export const DEMO_OFFER: PublicOffer = {
   bannerUrl: null,
   totalStamps: 6,
   stampIcon: "icecream",
+  waitHours: null,
+  instantAmount: null,
   welcomeStamps: 0,
   rewards: [
     { id: "demo-r3", stampsRequired: 3, rewardTitle: "Free extra topping", rewardNote: null, imageUrl: null },

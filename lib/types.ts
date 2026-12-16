@@ -43,6 +43,10 @@ export interface PublicOffer {
   stampIcon: string;
   /** Stamps a new customer starts with. */
   welcomeStamps: number;
+  /** Stamp rule: hours between stamps (null = the shop's cooldownHours). */
+  waitHours: number | null;
+  /** Stamp rule: a bill above this amount (₹) skips the wait. */
+  instantAmount: number | null;
   rewards: PublicReward[];
 }
 
@@ -110,6 +114,8 @@ export interface ScratchCardItem {
   id: string;
   reason: "visit" | "bonus";
   createdAt: string;
+  /** After this the card can't be scratched; null for old cards with no limit. */
+  expiresAt: string | null;
 }
 
 export interface ScratchResult {
@@ -179,7 +185,16 @@ export interface CustomerView {
   /** Recent winners at this shop, when the shop shows social proof. */
   winners: PublicWinner[];
   /** How customers get scratch cards here, when scratch cards are on. */
-  scratchRules: { perVisit: boolean; milestones: number[]; limitCount: number; limitPeriod: "day" | "week" } | null;
+  scratchRules: {
+    perVisit: boolean;
+    milestones: number[];
+    limitCount: number;
+    limitPeriod: "day" | "week";
+    /** Hours to scratch a new card before it expires. */
+    expiryHours: number;
+    /** Look of the card, an id from lib/scratch-styles.ts. */
+    style: string;
+  } | null;
 }
 
 export interface QueueItem {
@@ -188,7 +203,7 @@ export interface QueueItem {
   status: RequestStatus;
   createdAt: string;
   expiresAt: string;
-  offer: { id: string; title: string; totalStamps: number };
+  offer: { id: string; title: string; totalStamps: number; instantAmount: number | null };
   reward: { id: string; rewardTitle: string; stampsRequired: number } | null;
   customer: { id: string; name: string; phone: string; totalVisits: number; verified: boolean };
   currentStamps: number;
@@ -210,6 +225,8 @@ export type RealtimeEvent =
       wins?: WinItem[];
       /** Scratch cards this stamp gave. */
       scratchCards?: number;
+      /** Seconds until the next stamp on this offer (0: no wait, e.g. a big bill). */
+      waitSeconds?: number;
     }
   | { type: "win.created"; shopId: string; win: WinItem }
   | { type: "win.updated"; shopId: string; win: WinItem };

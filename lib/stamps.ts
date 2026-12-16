@@ -11,6 +11,7 @@ import { sendRewardAlert } from "./whatsapp";
 import { queueInclude, toCardState, toQueueItem } from "./serialize";
 import { grantScratchCards } from "./scratch";
 import { announceWin, createWin, toWinItem } from "./wins";
+import { offerRule, skipsWait } from "./stamp-rules";
 import type { CardState, RequestType } from "./types";
 
 export const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -72,6 +73,22 @@ export async function cooldownRemaining(customerId: string, offerId: string): Pr
 export async function startCooldown(customerId: string, offerId: string, hours: number): Promise<void> {
   if (hours <= 0) return;
   await redis.set(cooldownKey(customerId, offerId), "1", "EX", Math.round(hours * 3600));
+}
+
+/**
+ * Starts the wait after an approved stamp, following the offer's stamp rule.
+ * A bill above the rule's instant amount skips the wait. Returns the wait in seconds (0 = none).
+ */
+async function startOfferWait(
+  customerId: string,
+  offer: { id: string; waitHours: number | null; instantAmount: number | null },
+  shopCooldownHours: number,
+  billAmount: number | null | undefined,
+): Promise<number> {
+  const rule = offerRule(offer, shopCooldownHours);
+  if (rule.waitHours <= 0 || skipsWait(rule, billAmount)) return 0;
+  await startCooldown(customerId, offer.id, rule.waitHours);
+  return rule.waitHours * 3600;
 }
 
 // ─── Card rules ──────────────────────────────────────────────────────────
@@ -430,8 +447,9 @@ export async function handleRequest(args: {
     return { card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
   });
 
+  let waitSeconds: number | undefined;
   if (request.type === "STAMP") {
-    await startCooldown(request.customerId, request.offerId, request.shop.cooldownHours);
+    waitSeconds = await startOfferWait(request.customerId, request.offer, request.shop.cooldownHours, handledData.billAmount);
     scheduleUnlockAlerts({ id: request.id, handledAt: handledData.handledAt }, {
       shopId,
       unlocked: result.reached,
@@ -450,6 +468,7 @@ export async function handleRequest(args: {
     rewardTitle: result.rewardTitle,
     wins: result.wins.map(toWinItem),
     scratchCards: result.scratchCards,
+    waitSeconds,
   };
   await publish(channels.shop(shopId), event);
   await publish(channels.customer(request.customer.phone), event);
@@ -504,8 +523,9 @@ export async function manualAward(args: {
     return { request, card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
   });
 
+  let waitSeconds: number | undefined;
   if (type === "STAMP") {
-    await startCooldown(customerId, offerId, shop.cooldownHours);
+    waitSeconds = await startOfferWait(customerId, offer, shop.cooldownHours, args.billAmount);
     scheduleUnlockAlerts({ id: result.request.id, handledAt: result.request.handledAt! }, {
       shopId,
       unlocked: result.reached,
@@ -528,6 +548,7 @@ export async function manualAward(args: {
     rewardTitle: result.rewardTitle,
     wins: result.wins.map(toWinItem),
     scratchCards: result.scratchCards,
+    waitSeconds,
   });
   return { card: cardState, requestId: result.request.id, wins: result.wins.map(toWinItem), scratchCards: result.scratchCards };
 }

@@ -55,6 +55,8 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
         totalStamps: body.totalStamps,
         stampIcon: body.stampIcon,
         welcomeStamps: body.welcomeStamps,
+        waitHours: body.waitHours,
+        instantAmount: body.instantAmount,
         isActive: body.isActive,
         sortOrder: body.sortOrder,
       },

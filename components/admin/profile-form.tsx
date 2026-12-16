@@ -60,7 +60,6 @@ export function ProfileForm({
     whatsapp: initialShop.socialLinks.whatsapp ?? "",
   });
   const [geofence, setGeofence] = useState(initialShop.geofenceMeters ? String(initialShop.geofenceMeters) : "");
-  const [cooldown, setCooldown] = useState(String(initialShop.cooldownHours));
   const [lat, setLat] = useState(initialShop.lat != null ? String(initialShop.lat) : "");
   const [lng, setLng] = useState(initialShop.lng != null ? String(initialShop.lng) : "");
   const [locating, setLocating] = useState(false);
@@ -158,7 +157,6 @@ export function ProfileForm({
           lng: parseCoord(lng),
           openingHours: hours,
           socialLinks: links,
-          cooldownHours: Math.max(0, Math.round(Number(cooldown) || 0)),
           geofenceMeters: geofence.trim() ? Math.round(Number(geofence)) : null,
           themeAccent: shop.themeAccent.toUpperCase(),
         },
@@ -322,13 +320,9 @@ export function ProfileForm({
           ))}
         </Section>
 
-        <Section title={t("profile.rules")}>
+        <Section title={t("profile.locationCheck")}>
+          <p className={cx("-mt-1 text-sm text-stone", gu)}>{t("profile.rulesMoved")}</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={t("profile.cooldown")}>
-              {(id) => (
-                <Input id={id} type="number" min={0} max={720} className="num" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
-              )}
-            </Field>
             <Field label={t("profile.geofence")} hint={t("profile.geofenceHint")} optional={t("common.optional")}>
               {(id) => (
                 <Input
