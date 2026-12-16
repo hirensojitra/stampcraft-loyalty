@@ -62,6 +62,9 @@ const schema = z
     maxOffers: z.number().int().min(1).max(1000).nullable(),
     rewardImagesAllowed: z.boolean(),
     welcomeStampsAllowed: z.boolean(),
+    scratchAllowed: z.boolean(),
+    menuAllowed: z.boolean(),
+    categoryId: z.string().min(1, "Choose a business category").max(40),
   })
   .partial();
 
@@ -85,6 +88,9 @@ const LABEL: Record<string, string> = {
   maxOffers: "offer limit",
   rewardImagesAllowed: "reward photos",
   welcomeStampsAllowed: "welcome stamps",
+  scratchAllowed: "scratch cards",
+  menuAllowed: "digital menu",
+  categoryId: "category",
 };
 
 export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -100,6 +106,10 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
   }
   const plan = body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
   if (body.planId && !plan) throw new HttpError(404, "Plan not found", "NOT_FOUND");
+  if (body.categoryId && body.categoryId !== shop.categoryId) {
+    const category = await prisma.businessCategory.findUnique({ where: { id: body.categoryId } });
+    if (!category || !category.isActive) throw new HttpError(400, "Choose a business category", "VALIDATION");
+  }
 
   // Plan first, then any per-shop changes sent with it win.
   if (plan) await prisma.shop.update({ where: { id }, data: planFeatures(plan, shop.customerSkin) });
@@ -126,6 +136,9 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
       maxOffers: body.maxOffers,
       rewardImagesAllowed: body.rewardImagesAllowed,
       welcomeStampsAllowed: body.welcomeStampsAllowed,
+      scratchAllowed: body.scratchAllowed,
+      menuAllowed: body.menuAllowed,
+      categoryId: body.categoryId,
     },
   });
 

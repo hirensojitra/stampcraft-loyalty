@@ -26,6 +26,7 @@ const createSchema = z.object({
   ownerPhone: phoneSchema,
   /** Empty or missing: a temporary password is generated and returned once. */
   ownerPassword: z.union([passwordSchema, z.literal("")]).optional(),
+  categoryId: z.string({ required_error: "Choose a business category" }).min(1, "Choose a business category").max(40),
   planId: z.string().min(1).max(40).nullable().optional(),
   /** Free days before the first payment is due. 0 or missing: no trial. */
   trialDays: z.number().int().min(0).max(120).optional(),
@@ -38,6 +39,8 @@ export const POST = handle(async (req: Request) => {
   const body = await parseBody(req, createSchema);
   const plan = body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
   if (body.planId && !plan) throw new HttpError(404, "Plan not found", "NOT_FOUND");
+  const category = await prisma.businessCategory.findUnique({ where: { id: body.categoryId } });
+  if (!category || !category.isActive) throw new HttpError(400, "Choose a business category", "VALIDATION");
 
   const [slugTaken, phoneTaken] = await Promise.all([
     prisma.shop.findUnique({ where: { slug: body.slug } }),
@@ -55,6 +58,7 @@ export const POST = handle(async (req: Request) => {
       nameGu: body.nameGu || null,
       slug: body.slug,
       tagline: body.tagline || null,
+      categoryId: category.id,
       users: {
         create: { name: body.ownerName, phone: body.ownerPhone, passwordHash, role: "SHOP_OWNER" },
       },

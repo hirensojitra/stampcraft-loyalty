@@ -65,6 +65,80 @@ export interface PublicShop {
   /** Owner switch: show real "N customers got this" counts on the card. */
   showSocialProof: boolean;
   cooldownHours: number;
+  /** Business category badge, or null. */
+  category: { name: string; nameGu: string | null; icon: string | null } | null;
+  /** Modules switched on for customers (and allowed by the plan). */
+  modules: { stamp: boolean; scratch: boolean; menu: boolean };
+}
+
+export type WinSourceName = "STAMP_CARD" | "SCRATCH_CARD";
+export type WinStatusName = "PENDING" | "REDEEMED" | "EXPIRED" | "CANCELLED";
+
+/** A reward won from a stamp card or a scratch card. */
+export interface WinItem {
+  id: string;
+  shopId: string;
+  source: WinSourceName;
+  rewardTitle: string;
+  imageUrl: string | null;
+  claimCode: string;
+  status: WinStatusName;
+  wonAt: string;
+  expiresAt: string | null;
+  redeemedAt: string | null;
+}
+
+/** The counter's view of a win: who won it and who handed it over. */
+export interface ShopWinItem extends WinItem {
+  customer: { id: string; name: string; phone: string };
+  redeemedBy: string | null;
+  /** Until when this person can undo "Mark as redeemed"; null when they can't. */
+  undoUntil: string | null;
+}
+
+/** "All winners" on the customer page: first name only. */
+export interface PublicWinner {
+  id: string;
+  firstName: string;
+  rewardTitle: string;
+  source: WinSourceName;
+  wonAt: string;
+}
+
+/** An unscratched card waiting for the customer. The prize stays on the server until it is scratched. */
+export interface ScratchCardItem {
+  id: string;
+  reason: "visit" | "bonus";
+  createdAt: string;
+}
+
+export interface ScratchResult {
+  id: string;
+  isWin: boolean;
+  prizeTitle: string | null;
+  prizeImageUrl: string | null;
+  win: WinItem | null;
+}
+
+export type DietName = "VEG" | "NONVEG" | "EGG";
+
+export interface PublicMenuItem {
+  id: string;
+  name: string;
+  nameGu: string | null;
+  description: string | null;
+  price: number | null;
+  imageUrl: string | null;
+  diet: DietName | null;
+  isAvailable: boolean;
+  redeemable: boolean;
+}
+
+export interface PublicMenuSection {
+  id: string;
+  name: string;
+  nameGu: string | null;
+  items: PublicMenuItem[];
 }
 
 export interface CardState {
@@ -96,6 +170,16 @@ export interface CustomerView {
   needsName: boolean;
   /** Real counts of customers who received each reward in the last 30 days (only when the shop allows it and the count is meaningful). */
   socialProof: Record<string, number>;
+  /** The menu, when the shop shows it (visible before signing in). */
+  menu: PublicMenuSection[];
+  /** This customer's rewards, newest first (not cancelled). */
+  wins: WinItem[];
+  /** Scratch cards waiting to be scratched. */
+  scratchCards: ScratchCardItem[];
+  /** Recent winners at this shop, when the shop shows social proof. */
+  winners: PublicWinner[];
+  /** How customers get scratch cards here, when scratch cards are on. */
+  scratchRules: { perVisit: boolean; milestones: number[]; limitCount: number; limitPeriod: "day" | "week" } | null;
 }
 
 export interface QueueItem {
@@ -122,7 +206,13 @@ export type RealtimeEvent =
       status: RequestStatus;
       card?: CardState;
       rewardTitle?: string;
-    };
+      /** Rewards this stamp won (stamp card milestones). */
+      wins?: WinItem[];
+      /** Scratch cards this stamp gave. */
+      scratchCards?: number;
+    }
+  | { type: "win.created"; shopId: string; win: WinItem }
+  | { type: "win.updated"; shopId: string; win: WinItem };
 
 /** A request handled at the counter today, for the owner's activity list and undo. */
 export interface ActivityItem {

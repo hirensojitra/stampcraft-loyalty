@@ -46,6 +46,24 @@ enum LeadStatus {
   LOST
 }
 
+enum WinSource {
+  STAMP_CARD
+  SCRATCH_CARD
+}
+
+enum WinStatus {
+  PENDING // ready to claim at the counter
+  REDEEMED
+  EXPIRED
+  CANCELLED // the stamp that won it was undone; hidden from lists
+}
+
+enum Diet {
+  VEG
+  NONVEG
+  EGG
+}
+
 enum WaMessageKind {
   OTP
   REWARD
@@ -105,6 +123,30 @@ model Shop {
   welcomeStampsAllowed Boolean   @default(true)
   standeePrintedAt     DateTime?
 
+  categoryId String?
+  /// Restrict: a category with shops in it can't be deleted.
+  category   BusinessCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  // Modules the customer page shows. Each can run with the others.
+  stampEnabled   Boolean @default(true)
+  scratchEnabled Boolean @default(false)
+  menuEnabled    Boolean @default(false)
+  /// Set from the plan (or by super admin): may this shop use scratch cards / the menu at all?
+  scratchAllowed Boolean @default(true)
+  menuAllowed    Boolean @default(true)
+
+  // Scratch card rules
+  /// One card for each approved visit (stamp)
+  scratchPerVisit    Boolean @default(true)
+  /// Bonus card when the stamp count on a card reaches one of these numbers
+  scratchMilestones  Int[]   @default([])
+  /// Visit cards per customer per period (0 = no limit). Bonus cards don't count.
+  scratchLimitCount  Int     @default(1)
+  /// "day" (24 hours) or "week" (7 days)
+  scratchLimitPeriod String  @default("day")
+  /// Days a won reward stays claimable (null = never expires)
+  winExpiryDays      Int?
+
   users             User[]
   payments          Payment[]
   notes             ShopNote[]
@@ -115,6 +157,11 @@ model Shop {
   requests          StampRequest[]
   pushSubscriptions PushSubscription[]
   whatsappMessages  WhatsAppMessage[]
+  wins              Win[]
+  scratchPrizes     ScratchPrize[]
+  scratchCards      ScratchCard[]
+  menuSections      MenuSection[]
+  menuItems         MenuItem[]
 }
 
 model User {
@@ -133,6 +180,7 @@ model User {
 
   handledRequests   StampRequest[]     @relation("HandledBy")
   reversedRequests  StampRequest[]     @relation("ReversedBy")
+  redeemedWins      Win[]              @relation("WinRedeemedBy")
   pushSubscriptions PushSubscription[]
 
   @@index([shopId, role])
@@ -192,8 +240,10 @@ model Customer {
   reviewAskedAt   DateTime?
   reviewClickedAt DateTime?
 
-  cards    CustomerCard[]
-  requests StampRequest[]
+  cards        CustomerCard[]
+  requests     StampRequest[]
+  wins         Win[]
+  scratchCards ScratchCard[]
 
   @@unique([shopId, phone])
   @@index([shopId, lastVisitAt])
@@ -312,6 +362,8 @@ model Plan {
   maxOffers      Int?
   rewardImages   Boolean  @default(true)
   welcomeStamps  Boolean  @default(true)
+  scratchCard    Boolean  @default(true)
+  digitalMenu    Boolean  @default(true)
   isActive       Boolean  @default(true)
   sortOrder      Int      @default(0)
   createdAt      DateTime @default(now())
@@ -405,5 +457,130 @@ model PlatformSettings {
   lockAfterGrace    Boolean  @default(true)
   waCostOtp         Float    @default(0) // rupees per message
   waCostReward      Float    @default(0)
+  /// The starter business categories were added once (so deleting them all doesn't bring them back).
+  categoriesSeeded  Boolean  @default(false)
   updatedAt         DateTime @updatedAt
+}
+
+model BusinessCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  nameGu    String?
+  slug      String   @unique
+  /// Icon name from lib/categories.ts
+  icon      String?
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shops Shop[]
+}
+
+/// Every reward a customer has won, from a stamp card milestone or a scratch card.
+model Win {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  source       WinSource
+  /// Stamp card: the CustomerCard id. Scratch card: the ScratchCard id.
+  sourceId     String
+  /// The approved stamp that won it (stamp milestones and scratch cards); used to undo it.
+  requestId    String?
+  offerId      String?
+  rewardId     String?
+  prizeId      String?
+  rewardTitle  String
+  imageUrl     String?
+  claimCode    String    @unique
+  status       WinStatus @default(PENDING)
+  wonAt        DateTime  @default(now())
+  expiresAt    DateTime?
+  redeemedAt   DateTime?
+  redeemedById String?
+  redeemedBy   User?     @relation("WinRedeemedBy", fields: [redeemedById], references: [id], onDelete: SetNull)
+
+  @@index([shopId, status, wonAt])
+  @@index([customerId, status])
+  @@index([requestId])
+}
+
+model ScratchPrize {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  title     String
+  titleGu   String?
+  imageUrl  String?
+  /// Chance of winning this prize on one card, in percent (0.1 to 100)
+  chance    Float
+  /// Prizes left to give (null = unlimited)
+  stock     Int?
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  cards ScratchCard[]
+
+  @@index([shopId, isActive])
+}
+
+/// A scratch card given to a customer. The outcome is fixed when it is given; scratching reveals it.
+model ScratchCard {
+  id            String        @id @default(cuid())
+  shopId        String
+  shop          Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// The approved stamp that gave it
+  requestId     String?
+  /// "visit" or "bonus"
+  reason        String
+  prizeId       String?
+  prize         ScratchPrize? @relation(fields: [prizeId], references: [id], onDelete: SetNull)
+  isWin         Boolean
+  prizeTitle    String?
+  prizeImageUrl String?
+  createdAt     DateTime      @default(now())
+  scratchedAt   DateTime?
+  winId         String?
+
+  @@index([customerId, scratchedAt])
+  @@index([shopId, createdAt])
+  @@index([requestId])
+}
+
+model MenuSection {
+  id        String     @id @default(cuid())
+  shopId    String
+  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String
+  nameGu    String?
+  sortOrder Int        @default(0)
+  items     MenuItem[]
+
+  @@index([shopId, sortOrder])
+}
+
+model MenuItem {
+  id          String      @id @default(cuid())
+  shopId      String
+  shop        Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  sectionId   String
+  section     MenuSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  name        String
+  nameGu      String?
+  description String?
+  /// Rupees
+  price       Int?
+  imageUrl    String?
+  diet        Diet?
+  isAvailable Boolean     @default(true)
+  /// Shows a "Redeemable" badge: this item can be won as a reward
+  redeemable  Boolean     @default(false)
+  sortOrder   Int         @default(0)
+
+  @@index([sectionId, sortOrder])
 }

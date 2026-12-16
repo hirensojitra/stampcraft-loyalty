@@ -10,10 +10,13 @@ import {
   LogOut,
   Menu,
   Palette,
+  Sparkles,
   Store,
   Ticket,
+  Trophy,
   UserCog,
   Users,
+  UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
 import { accentStyle } from "@/lib/color";
@@ -37,9 +40,12 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: "/admin", key: "nav.queue", short: "nav.short.queue", icon: BellRing, ownerOnly: false, primary: true },
+  { href: "/admin/winners", key: "nav.winners", short: "nav.short.winners", icon: Trophy, ownerOnly: false, primary: true },
   { href: "/admin/offers", key: "nav.offers", short: "nav.short.offers", icon: Ticket, ownerOnly: true, primary: true },
   { href: "/admin/customers", key: "nav.customers", short: "nav.short.customers", icon: Users, ownerOnly: true, primary: true },
-  { href: "/admin/style", key: "nav.style", short: "nav.short.style", icon: Palette, ownerOnly: true, primary: true },
+  { href: "/admin/scratch", key: "nav.scratch", short: "nav.scratch", icon: Sparkles, ownerOnly: true, primary: false },
+  { href: "/admin/menu", key: "nav.menu", short: "nav.menu", icon: UtensilsCrossed, ownerOnly: true, primary: false },
+  { href: "/admin/style", key: "nav.style", short: "nav.short.style", icon: Palette, ownerOnly: true, primary: false },
   { href: "/admin/profile", key: "nav.profile", short: "nav.profile", icon: Store, ownerOnly: true, primary: false },
   { href: "/admin/staff", key: "nav.staff", short: "nav.staff", icon: UserCog, ownerOnly: true, primary: false },
 ];

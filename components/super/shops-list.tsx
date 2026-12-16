@@ -11,6 +11,7 @@ import type { SuperShopRow } from "@/lib/super-data";
 import { Button, Field, Input, Notice, Sheet, cx, useToast } from "../ui";
 import { CsvButton, PageHeader, Pill, SearchBox, Select, StatusPill, TD, TH, day, relative } from "./kit";
 import type { PlanRow } from "./plans";
+import { categoryIcon, type CategoryRow } from "@/lib/categories";
 
 function slugify(value: string) {
   return value
@@ -64,18 +65,26 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [plan, setPlan] = useState("");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [wizard, setWizard] = useState<Partial<WizardForm> | null>(null);
 
   const load = useCallback(async () => {
-    const [s, p] = await Promise.all([api<{ shops: SuperShopRow[] }>("/api/super/shops"), api<{ plans: PlanRow[] }>("/api/super/plans")]);
+    const [s, p, c] = await Promise.all([
+      api<{ shops: SuperShopRow[] }>("/api/super/shops"),
+      api<{ plans: PlanRow[] }>("/api/super/plans"),
+      api<{ categories: CategoryRow[] }>("/api/super/categories"),
+    ]);
     setShops(s.shops);
     setPlans(p.plans);
+    setCategories(c.categories);
   }, []);
 
   useEffect(() => {
     load().catch(() => setShops([]));
     const params = new URLSearchParams(window.location.search);
     setStatus(params.get("status") ?? "");
+    setCategory(params.get("category") ?? "");
     if (params.get("new")) {
       setWizard({
         name: params.get("name") ?? "",
@@ -93,19 +102,21 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
       (s) =>
         matchesStatus(s, status) &&
         (!plan || (plan === "none" ? !s.plan : s.plan?.id === plan)) &&
+        (!category || (category === "none" ? !s.category : s.category?.id === category)) &&
         (!q ||
           s.name.toLowerCase().includes(q) ||
           s.slug.includes(q) ||
           s.owner?.name.toLowerCase().includes(q) ||
           (digits.length >= 3 && s.owner?.phone.includes(digits))),
     );
-  }, [shops, query, status, plan]);
+  }, [shops, query, status, plan, category]);
 
   function exportCsv() {
     downloadCsv(`stampcraft-shops-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ["Shop", "Link", "Owner", "Owner phone", "Live", "Plan", "Status", "Trial ends", "Paid until", "Customers", "Stamps 30d", "Rewards", "Last stamp", "At risk", "Setup done", "WhatsApp cost this month", "Created"],
+      ["Shop", "Category", "Link", "Owner", "Owner phone", "Live", "Plan", "Status", "Trial ends", "Paid until", "Customers", "Stamps 30d", "Rewards", "Last stamp", "At risk", "Setup done", "WhatsApp cost this month", "Created"],
       ...visible.map((s) => [
         s.name,
+        s.category?.name ?? "",
         `${appUrl}/s/${s.slug}`,
         s.owner?.name,
         s.owner?.phone,
@@ -149,6 +160,13 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
           options={[["", "Any plan"], ["none", "No plan"], ...plans.map((p) => [p.id, p.name] as [string, string])]}
           className="w-full min-[480px]:w-40"
         />
+        <Select
+          value={category}
+          onChange={setCategory}
+          label="Filter by category"
+          options={[["", "Any category"], ["none", "No category"], ...categories.map((c) => [c.id, c.name] as [string, string])]}
+          className="w-full min-[480px]:w-44"
+        />
         <CsvButton onClick={exportCsv} disabled={!visible.length} />
       </div>
 
@@ -168,6 +186,7 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {!s.isActive ? <Pill>Paused</Pill> : null}
+                <CategoryPill category={s.category} />
                 <StatusPill status={s.subscription.status} />
                 {s.plan ? <Pill tone="info">{s.plan.name}</Pill> : null}
                 {s.health.atRisk ? <Pill tone="bad">{s.health.reason}</Pill> : null}
@@ -227,6 +246,9 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
                         {s.name}
                       </Link>
                       <p className="text-sm text-stone">{s.owner ? `${s.owner.name} · ${formatPhone(s.owner.phone)}` : "No owner"}</p>
+                      <span className="mt-1 inline-block">
+                        <CategoryPill category={s.category} />
+                      </span>
                       {!s.isActive ? <span className="mt-1 inline-block"><Pill>Paused</Pill></span> : null}
                     </td>
                     <td className={TD}>
@@ -283,6 +305,7 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
         open={wizard !== null}
         initial={wizard ?? {}}
         plans={plans.filter((p) => p.isActive)}
+        categories={categories.filter((c) => c.isActive)}
         appUrl={appUrl}
         onClose={() => setWizard(null)}
         onCreated={() => void load()}
@@ -303,15 +326,28 @@ interface WizardForm {
   ownerPassword: string;
   planId: string;
   trialDays: string;
+  categoryId: string;
   leadId?: string;
 }
 
-const EMPTY: WizardForm = { name: "", nameGu: "", slug: "", tagline: "", ownerName: "", ownerPhone: "", ownerPassword: "", planId: "", trialDays: "14" };
+export function CategoryPill({ category }: { category: { name: string; icon: string | null } | null }) {
+  if (!category) return <Pill tone="warn">No category</Pill>;
+  const Icon = categoryIcon(category.icon);
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 text-xs font-medium text-stone">
+      <Icon className="size-3.5" aria-hidden />
+      {category.name}
+    </span>
+  );
+}
+
+const EMPTY: WizardForm = { name: "", nameGu: "", slug: "", tagline: "", ownerName: "", ownerPhone: "", ownerPassword: "", planId: "", trialDays: "14", categoryId: "" };
 
 function NewShopWizard({
   open,
   initial,
   plans,
+  categories,
   appUrl,
   onClose,
   onCreated,
@@ -319,6 +355,7 @@ function NewShopWizard({
   open: boolean;
   initial: Partial<WizardForm>;
   plans: PlanRow[];
+  categories: CategoryRow[];
   appUrl: string;
   onClose: () => void;
   onCreated: () => void;
@@ -363,6 +400,7 @@ function NewShopWizard({
           ownerPhone: form.ownerPhone,
           ownerPassword: form.ownerPassword,
           planId: form.planId || null,
+          categoryId: form.categoryId,
           trialDays: Number(form.trialDays) || 0,
           leadId: form.leadId,
         },
@@ -431,6 +469,24 @@ function NewShopWizard({
                 required
                 minLength={3}
               />
+            )}
+          </Field>
+          <Field label="Business category">
+            {(id) => (
+              <select
+                id={id}
+                required
+                value={form.categoryId}
+                onChange={(e) => set({ categoryId: e.target.value })}
+                className="h-12 rounded-xl border border-line bg-card px-3 text-[15px] hover:border-line-strong focus:border-ink focus:outline-none"
+              >
+                <option value="">Choose a category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             )}
           </Field>
           <Field label="Tagline" optional="optional">

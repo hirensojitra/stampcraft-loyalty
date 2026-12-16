@@ -11,6 +11,7 @@
     "prisma:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
+    "migrate:winners": "tsx scripts/migrate-winners.ts",
     "vapid": "web-push generate-vapid-keys",
     "postinstall": "prisma generate"
   },

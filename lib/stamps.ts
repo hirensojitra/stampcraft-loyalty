@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
-import type { Offer, OfferReward, Shop } from "@prisma/client";
+import type { Offer, OfferReward, Shop, Win } from "@prisma/client";
 import { prisma } from "./db";
 import { redis } from "./redis";
 import { HttpError } from "./http";
@@ -9,6 +9,8 @@ import { channels, publish } from "./realtime";
 import { notifyShop } from "./push";
 import { sendRewardAlert } from "./whatsapp";
 import { queueInclude, toCardState, toQueueItem } from "./serialize";
+import { grantScratchCards } from "./scratch";
+import { announceWin, createWin, toWinItem } from "./wins";
 import type { CardState, RequestType } from "./types";
 
 export const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -88,11 +90,16 @@ export function isBlockedFull(offer: OfferWithRewards, card: CardState | null): 
   return redeemableRewards(offer, card).length > 0;
 }
 
+/**
+ * Adds one stamp. Every reward this stamp reaches goes straight to Winners with a claim code,
+ * and reaching the last stamp starts the next card. Scratch cards are given here too.
+ */
 async function applyStamp(
   tx: Prisma.TransactionClient,
-  args: { shopId: string; customerId: string; offer: OfferWithRewards },
+  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string },
 ) {
-  const { shopId, customerId, offer } = args;
+  const { shop, customerId, offer, requestId } = args;
+  const shopId = shop.id;
   const card = await tx.customerCard.upsert({
     where: { customerId_offerId: { customerId, offerId: offer.id } },
     create: { shopId, customerId, offerId: offer.id },
@@ -110,7 +117,20 @@ async function applyStamp(
     completedCycles += 1;
     redeemedRewardIds = [];
   }
+  const from = currentStamps;
   currentStamps = Math.min(currentStamps + 1, offer.totalStamps);
+  const reachedStamps = currentStamps;
+
+  const reached = offer.rewards
+    .filter((r) => r.stampsRequired > from && r.stampsRequired <= currentStamps && !redeemedRewardIds.includes(r.id))
+    .sort((a, b) => a.stampsRequired - b.stampsRequired);
+  redeemedRewardIds = [...redeemedRewardIds, ...reached.map((r) => r.id)];
+  if (currentStamps >= offer.totalStamps) {
+    // Card complete: its rewards are in Winners, so the next card starts now.
+    currentStamps = 0;
+    completedCycles += 1;
+    redeemedRewardIds = [];
+  }
 
   const updated = await tx.customerCard.update({
     where: { id: card.id },
@@ -120,7 +140,31 @@ async function applyStamp(
     where: { id: customerId },
     data: { totalVisits: { increment: 1 }, lastVisitAt: new Date() },
   });
-  return { card: updated, snapshot: { v: 1, before, after: snap(updated) } satisfies Snapshot };
+  const wins: Win[] = [];
+  for (const reward of reached) {
+    wins.push(
+      await createWin(tx, {
+        shopId,
+        customerId,
+        source: "STAMP_CARD",
+        sourceId: card.id,
+        requestId,
+        offerId: offer.id,
+        rewardId: reward.id,
+        rewardTitle: reward.rewardTitle,
+        imageUrl: reward.imageUrl,
+        expiryDays: shop.winExpiryDays,
+      }),
+    );
+  }
+  const scratchCards = await grantScratchCards(tx, { shop, customerId, requestId, from, to: reachedStamps });
+  return {
+    card: updated,
+    snapshot: { v: 1, before, after: snap(updated) } satisfies Snapshot,
+    wins,
+    reached,
+    scratchCards,
+  };
 }
 
 async function applyRedeem(
@@ -190,6 +234,10 @@ export async function createCustomerRequest(args: {
   coords?: { lat: number; lng: number; accuracy?: number } | null;
 }) {
   const { shop, customerId, offerId, type } = args;
+  if (type === "REDEEM") {
+    throw new HttpError(409, "Rewards are in your Winners tab. Show the code at the counter.", "USE_WINNERS");
+  }
+  if (!shop.stampEnabled) throw new HttpError(409, "This shop isn't giving stamps right now", "STAMPS_OFF");
   await expireStale({ customerId });
 
   const offer = await prisma.offer.findFirst({
@@ -275,15 +323,13 @@ function scheduleUnlockAlerts(
   request: { id: string; handledAt: Date },
   args: {
     shopId: string;
-    offer: OfferWithRewards;
-    before: number;
-    after: number;
+    unlocked: OfferReward[];
     phone: string;
     customerName: string;
     shopName: string;
   },
 ) {
-  const unlocked = args.offer.rewards.filter((r) => r.stampsRequired > args.before && r.stampsRequired <= args.after);
+  const { unlocked } = args;
   if (unlocked.length === 0) return;
   const timer = setTimeout(() => {
     void (async () => {
@@ -357,10 +403,6 @@ export async function handleRequest(args: {
     return { status: "DECLINED" as const, card: null };
   }
 
-  const before = await prisma.customerCard.findUnique({
-    where: { customerId_offerId: { customerId: request.customerId, offerId: request.offerId } },
-  });
-
   const result = await prisma.$transaction(async (tx) => {
     const claimed = await tx.stampRequest.updateMany({
       where: { id: request.id, status: "PENDING" },
@@ -369,9 +411,14 @@ export async function handleRequest(args: {
     if (claimed.count === 0) throw new HttpError(409, "This request was already handled", "ALREADY_HANDLED");
 
     if (request.type === "STAMP") {
-      const { card, snapshot } = await applyStamp(tx, { shopId, customerId: request.customerId, offer: request.offer });
+      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, {
+        shop: request.shop,
+        customerId: request.customerId,
+        offer: request.offer,
+        requestId: request.id,
+      });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-      return { card, rewardTitle: undefined as string | undefined };
+      return { card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards };
     }
     if (!request.rewardId) throw new HttpError(409, "Reward missing on request", "REWARD_LOCKED");
     const { card, reward, snapshot } = await applyRedeem(tx, {
@@ -380,24 +427,30 @@ export async function handleRequest(args: {
       rewardId: request.rewardId,
     });
     await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-    return { card, rewardTitle: reward.rewardTitle };
+    return { card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
   });
 
   if (request.type === "STAMP") {
     await startCooldown(request.customerId, request.offerId, request.shop.cooldownHours);
     scheduleUnlockAlerts({ id: request.id, handledAt: handledData.handledAt }, {
       shopId,
-      offer: request.offer,
-      before: before && before.currentStamps < request.offer.totalStamps ? before.currentStamps : 0,
-      after: result.card.currentStamps,
+      unlocked: result.reached,
       phone: request.customer.phone,
       customerName: request.customer.name,
       shopName: request.shop.name,
     });
   }
+  await Promise.all(result.wins.map((w) => announceWin("win.created", w.id)));
 
   const cardState = toCardState(result.card);
-  const event = { ...baseEvent, status: "APPROVED" as const, card: cardState, rewardTitle: result.rewardTitle };
+  const event = {
+    ...baseEvent,
+    status: "APPROVED" as const,
+    card: cardState,
+    rewardTitle: result.rewardTitle,
+    wins: result.wins.map(toWinItem),
+    scratchCards: result.scratchCards,
+  };
   await publish(channels.shop(shopId), event);
   await publish(channels.customer(request.customer.phone), event);
   return { status: "APPROVED" as const, card: cardState };
@@ -422,8 +475,6 @@ export async function manualAward(args: {
   if (!offer) throw new HttpError(404, "Offer not found", "NOT_FOUND");
   const shop = await prisma.shop.findUniqueOrThrow({ where: { id: shopId } });
 
-  const before = await prisma.customerCard.findUnique({ where: { customerId_offerId: { customerId, offerId } } });
-
   const result = await prisma.$transaction(async (tx) => {
     const now = new Date();
     const request = await tx.stampRequest.create({
@@ -443,28 +494,27 @@ export async function manualAward(args: {
       },
     });
     if (type === "STAMP") {
-      const { card, snapshot } = await applyStamp(tx, { shopId, customerId, offer });
+      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, { shop, customerId, offer, requestId: request.id });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-      return { request, card, rewardTitle: undefined as string | undefined };
+      return { request, card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards };
     }
     if (!args.rewardId) throw new HttpError(400, "Choose a reward to redeem", "VALIDATION");
     const { card, reward, snapshot } = await applyRedeem(tx, { customerId, offer, rewardId: args.rewardId });
     await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-    return { request, card, rewardTitle: reward.rewardTitle };
+    return { request, card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
   });
 
   if (type === "STAMP") {
     await startCooldown(customerId, offerId, shop.cooldownHours);
     scheduleUnlockAlerts({ id: result.request.id, handledAt: result.request.handledAt! }, {
       shopId,
-      offer,
-      before: before && before.currentStamps < offer.totalStamps ? before.currentStamps : 0,
-      after: result.card.currentStamps,
+      unlocked: result.reached,
       phone: customer.phone,
       customerName: customer.name,
       shopName: shop.name,
     });
   }
+  await Promise.all(result.wins.map((w) => announceWin("win.created", w.id)));
 
   const cardState = toCardState(result.card);
   await publish(channels.customer(customer.phone), {
@@ -476,8 +526,10 @@ export async function manualAward(args: {
     status: "APPROVED",
     card: cardState,
     rewardTitle: result.rewardTitle,
+    wins: result.wins.map(toWinItem),
+    scratchCards: result.scratchCards,
   });
-  return { card: cardState, requestId: result.request.id };
+  return { card: cardState, requestId: result.request.id, wins: result.wins.map(toWinItem), scratchCards: result.scratchCards };
 }
 
 // ─── Undo and owner correction ───────────────────────────────────────────
@@ -518,6 +570,18 @@ export async function reverseRequest(args: {
     throw new HttpError(409, "This can't be reopened now. The customer can claim again.", "NOT_REVERSIBLE");
   }
 
+  // Rewards and scratch cards this stamp gave go with it, unless one was already handed over.
+  const linkedWins =
+    request.status === "APPROVED" && request.type === "STAMP"
+      ? await prisma.win.findMany({ where: { requestId: request.id, status: { not: "CANCELLED" } } })
+      : [];
+  if (linkedWins.some((w) => w.status === "REDEEMED")) {
+    throw new HttpError(409, "A reward from this stamp was already handed over. Undo that first.", "REWARD_HANDED_OVER");
+  }
+  const linkedCards =
+    request.status === "APPROVED" && request.type === "STAMP" ? await prisma.scratchCard.findMany({ where: { requestId: request.id } }) : [];
+  const wonRewardIds = linkedWins.filter((w) => w.source === "STAMP_CARD" && w.rewardId).map((w) => w.rewardId!);
+
   // Work out the card to write back (approved requests only).
   const cardWhere = { customerId_offerId: { customerId: request.customerId, offerId: request.offerId } };
   let restored: CardSnap | null = null;
@@ -531,7 +595,11 @@ export async function reverseRequest(args: {
       restored = snapshot.before;
     } else if (current.completedCycles === snapshot.after.completedCycles) {
       if (request.type === "STAMP" && current.currentStamps > 0) {
-        restored = { ...current, currentStamps: current.currentStamps - 1 };
+        restored = {
+          ...current,
+          currentStamps: current.currentStamps - 1,
+          redeemedRewardIds: current.redeemedRewardIds.filter((id) => !wonRewardIds.includes(id)),
+        };
       } else if (request.type === "REDEEM" && request.rewardId && current.redeemedRewardIds.includes(request.rewardId)) {
         restored = { ...current, redeemedRewardIds: current.redeemedRewardIds.filter((id) => id !== request.rewardId) };
       }
@@ -549,6 +617,20 @@ export async function reverseRequest(args: {
         : { status: "REVERSED", reversedById: userId, reversedAt: new Date() },
     });
     if (claimed.count === 0) throw new HttpError(409, "This request was already changed", "ALREADY_HANDLED");
+    if (linkedWins.length) {
+      const cancelled = await tx.win.updateMany({
+        where: { id: { in: linkedWins.map((w) => w.id) }, status: { in: ["PENDING", "EXPIRED"] } },
+        data: { status: "CANCELLED" },
+      });
+      if (cancelled.count !== linkedWins.length) throw new HttpError(409, "A reward from this stamp was just handed over. Undo that first.", "REWARD_HANDED_OVER");
+    }
+    for (const c of linkedCards) {
+      // A prize that was never revealed goes back in stock.
+      if (!c.scratchedAt && c.prizeId) {
+        await tx.scratchPrize.updateMany({ where: { id: c.prizeId, stock: { not: null } }, data: { stock: { increment: 1 } } });
+      }
+    }
+    if (linkedCards.length) await tx.scratchCard.deleteMany({ where: { id: { in: linkedCards.map((c) => c.id) } } });
     if (!restored) return null;
 
     // Something else changed the card while we worked it out: give up rather than overwrite it.
@@ -592,6 +674,8 @@ export async function reverseRequest(args: {
     if (left > 1_000) await redis.set(key, "1", "EX", Math.ceil(left / 1000));
     else await redis.del(key);
   }
+
+  await Promise.all(linkedWins.map((w) => announceWin("win.updated", w.id)));
 
   const status = backToQueue ? ("PENDING" as const) : ("REVERSED" as const);
   const cardState = card ? toCardState(card) : null;

@@ -4,9 +4,10 @@ import { useState } from "react";
 import { BadgeCheck, Search } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
-import type { CardState, PublicOffer } from "@/lib/types";
+import type { CardState, PublicOffer, ShopWinItem, WinItem } from "@/lib/types";
+import { SourceBadge, spacedCode } from "./winners";
 import { useI18n } from "../i18n-provider";
-import { offerTitle, rewardState } from "../stamp-card";
+import { offerTitle } from "../stamp-card";
 import { Button, Field, Input, Notice, cx, useToast } from "../ui";
 
 interface LookupResult {
@@ -19,6 +20,7 @@ interface LookupResult {
     verified: boolean;
     totalVisits: number;
     cards: Record<string, CardState>;
+    wins: ShopWinItem[];
   } | null;
 }
 
@@ -61,13 +63,37 @@ export function CounterLookup() {
     }
   }
 
-  async function award(offerId: string, type: "STAMP" | "REDEEM", rewardId?: string) {
+  /** Hands over a reward the customer has won. */
+  async function redeemWin(win: ShopWinItem) {
+    setBusy(win.id);
+    setError(null);
+    try {
+      await api("/api/merchant/winners/redeem", { body: { id: win.id } });
+      setResult((r) => (r?.customer ? { ...r, customer: { ...r.customer, wins: r.customer.wins.filter((w) => w.id !== win.id) } } : r));
+      toast(t("win.redeemed", { reward: win.rewardTitle, name: win.customer.name }), "success", {
+        action: {
+          label: t("queue.undo"),
+          onClick: () =>
+            void api(`/api/merchant/winners/${win.id}`, { method: "DELETE" })
+              .then(() => find(result?.phone))
+              .catch((err) => toast(describe(err), "error")),
+        },
+        duration: 10_000,
+      });
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function award(offerId: string, type: "STAMP", rewardId?: string) {
     if (!result?.customer) return;
     const key = `${offerId}:${rewardId ?? type}`;
     setBusy(key);
     setError(null);
     try {
-      const res = await api<{ card: CardState; requestId: string }>(`/api/merchant/customers/${result.customer.id}/award`, {
+      const res = await api<{ card: CardState; requestId: string; wins?: WinItem[] }>(`/api/merchant/customers/${result.customer.id}/award`, {
         body: { offerId, type, rewardId: rewardId ?? null },
       });
       setResult((r) =>
@@ -78,11 +104,15 @@ export function CounterLookup() {
                 ...r.customer,
                 totalVisits: r.customer.totalVisits + (type === "STAMP" ? 1 : 0),
                 cards: { ...r.customer.cards, [offerId]: res.card },
+                wins: [
+                  ...r.customer.wins,
+                  ...(res.wins ?? []).map((w) => ({ ...w, customer: { id: r.customer!.id, name: r.customer!.name, phone: r.customer!.phone }, redeemedBy: null, undoUntil: null })),
+                ],
               },
             }
           : r,
       );
-      toast(type === "STAMP" ? t("lookup.stamped") : t("lookup.redeemed"), "success", {
+      toast(res.wins?.length ? t("lookup.stampedWon", { reward: res.wins.map((w) => w.rewardTitle).join(", ") }) : t("lookup.stamped"), "success", {
         action: { label: t("queue.undo"), onClick: () => void undoAward(res.requestId, offerId, type) },
         duration: 10_000,
       });
@@ -94,7 +124,7 @@ export function CounterLookup() {
   }
 
   /** Takes a counter stamp or redemption back off the card. */
-  async function undoAward(requestId: string, offerId: string, type: "STAMP" | "REDEEM") {
+  async function undoAward(requestId: string, offerId: string, type: "STAMP") {
     try {
       const res = await api<{ card: CardState | null }>(`/api/merchant/requests/${requestId}/undo`, { body: {} });
       setResult((r) =>
@@ -110,6 +140,7 @@ export function CounterLookup() {
           : r,
       );
       toast(t("lookup.undone"), "success");
+      if (type === "STAMP") void find(result?.phone);
     } catch (err) {
       toast(describe(err), "error");
     }
@@ -171,12 +202,33 @@ export function CounterLookup() {
             <span className={cx("num", gu)}>{t("queue.visits", { n: result.customer.totalVisits })}</span>
           </p>
 
+          {result.customer.wins.length ? (
+            <div className="mt-4">
+              <p className={cx("text-sm font-medium", gu)}>{t("lookup.readyRewards")}</p>
+              <ul className="mt-2 flex flex-col gap-2">
+                {result.customer.wins.map((w) => (
+                  <li key={w.id} className="rounded-xl border border-approve/30 bg-approve-soft/40 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <SourceBadge source={w.source} />
+                        <p className="mt-1 font-medium">{w.rewardTitle}</p>
+                      </div>
+                      <span className="num shrink-0 font-mono text-sm font-semibold tracking-[0.1em]">{spacedCode(w.claimCode)}</span>
+                    </div>
+                    <Button variant="accent" block className="mt-2.5" loading={busy === w.id} disabled={Boolean(busy)} onClick={() => void redeemWin(w)}>
+                      <span className={gu}>{t("win.redeem")}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <ul className="mt-4 flex flex-col gap-4">
             {result.offers.map((offer) => {
               const card = result.customer!.cards[offer.id] ?? null;
               const stamps = card?.currentStamps ?? 0;
-              const ready = offer.rewards.filter((r) => rewardState(r, card) === "ready");
-              const full = stamps >= offer.totalStamps && ready.length > 0;
+              const next = offer.rewards.find((r) => r.stampsRequired > stamps);
               return (
                 <li key={offer.id} className="rounded-xl border border-line p-3.5">
                   <div className="flex items-baseline justify-between gap-3">
@@ -189,26 +241,15 @@ export function CounterLookup() {
                     <Button
                       variant="approve"
                       block
-                      disabled={full || Boolean(busy)}
+                      disabled={Boolean(busy)}
                       loading={busy === `${offer.id}:STAMP`}
                       onClick={() => void award(offer.id, "STAMP")}
                     >
                       <span className={gu}>{t("lookup.addStamp")}</span>
                     </Button>
-                    {ready.map((r) => (
-                      <Button
-                        key={r.id}
-                        variant="accent"
-                        block
-                        disabled={Boolean(busy)}
-                        loading={busy === `${offer.id}:${r.id}`}
-                        onClick={() => void award(offer.id, "REDEEM", r.id)}
-                        className="h-auto min-h-11 py-2 text-left"
-                      >
-                        <span className={gu}>{t("lookup.redeem", { reward: r.rewardTitle })}</span>
-                      </Button>
-                    ))}
-                    {ready.length === 0 ? <p className={cx("text-xs text-muted", gu)}>{t("lookup.noReward")}</p> : null}
+                    {next ? (
+                      <p className={cx("text-xs text-muted", gu)}>{t("lookup.nextReward", { n: next.stampsRequired - stamps, reward: next.rewardTitle })}</p>
+                    ) : null}
                   </div>
                 </li>
               );

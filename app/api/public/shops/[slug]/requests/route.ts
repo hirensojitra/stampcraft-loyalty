@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 const schema = z.object({
   offerId: z.string().min(1).max(40),
-  type: z.enum(["STAMP", "REDEEM"]),
+  type: z.enum(["STAMP"]),
   rewardId: z.string().min(1).max(40).nullable().optional(),
   coords: z
     .object({

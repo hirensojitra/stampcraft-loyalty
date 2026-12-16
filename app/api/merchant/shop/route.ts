@@ -26,6 +26,11 @@ const schema = z
     themeAccent: hexColor,
     customerSkin: z.enum(SKIN_IDS),
     showSocialProof: z.boolean(),
+    stampEnabled: z.boolean(),
+    scratchEnabled: z.boolean(),
+    menuEnabled: z.boolean(),
+    /** Days a won reward can be claimed; null: no limit. */
+    winExpiryDays: z.number().int().min(1, "Use at least 1 day").max(365).nullable(),
   })
   .partial();
 
@@ -47,6 +52,8 @@ export const PATCH = handle(async (req: Request) => {
   if (body.customerSkin && !normalizeAllowedSkins(shop.allowedSkins).includes(body.customerSkin)) {
     throw new HttpError(403, "This card style is not unlocked for your shop", "SKIN_LOCKED");
   }
+  if (body.scratchEnabled && !shop.scratchAllowed) throw new HttpError(403, "Scratch cards aren't in your plan", "MODULE_NOT_IN_PLAN");
+  if (body.menuEnabled && !shop.menuAllowed) throw new HttpError(403, "The digital menu isn't in your plan", "MODULE_NOT_IN_PLAN");
   if (geofence && (lat == null || lng == null)) {
     throw new HttpError(400, "Capture the shop location before turning on the geofence", "VALIDATION");
   }
@@ -68,6 +75,10 @@ export const PATCH = handle(async (req: Request) => {
       themeAccent: body.themeAccent,
       customerSkin: body.customerSkin,
       showSocialProof: body.showSocialProof,
+      stampEnabled: body.stampEnabled,
+      scratchEnabled: body.scratchEnabled,
+      menuEnabled: body.menuEnabled,
+      winExpiryDays: body.winExpiryDays,
     },
   });
   return json({ shop: toPublicShop(updated) });

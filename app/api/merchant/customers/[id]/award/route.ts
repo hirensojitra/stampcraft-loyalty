@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 
 const schema = z.object({
   offerId: z.string().min(1).max(40),
-  type: z.enum(["STAMP", "REDEEM"]),
+  // Rewards are handed over from Winners now; the counter only adds stamps.
+  type: z.literal("STAMP"),
   rewardId: z.string().min(1).max(40).nullable().optional(),
   billAmount: z.number().int().min(0).max(10_000_000).nullable().optional(),
   note: z.string().trim().max(200).nullable().optional(),
@@ -17,7 +18,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const { id } = await ctx.params;
   const user = await requireOwner();
   const body = await parseBody(req, schema);
-  const { card, requestId } = await manualAward({
+  const { card, requestId, wins, scratchCards } = await manualAward({
     shopId: user.shopId,
     userId: user.userId,
     customerId: id,
@@ -27,5 +28,5 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
     billAmount: body.billAmount ?? null,
     note: body.note ?? null,
   });
-  return json({ card, requestId });
+  return json({ card, requestId, wins, scratchCards });
 });

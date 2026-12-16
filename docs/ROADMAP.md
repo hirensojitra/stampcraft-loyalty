@@ -155,7 +155,7 @@ Source: the "Dual Loyalty Activation, Unified Winners Tab & Business Category Ma
 
 So this phase builds two new modules and changes how rewards are handed over. It is the largest phase so far.
 
-### C1. Business categories ☐
+### C1. Business categories ☑
 
 - Super admin → Categories: create, edit, reorder, turn off. Name (English and Gujarati), slug, optional icon, order, active.
 - A category with shops in it can't be deleted. You can turn it off, or move its shops to another category first.
@@ -163,7 +163,7 @@ So this phase builds two new modules and changes how rewards are handed over. It
 - Category is required in the create-shop wizard and when editing a shop. Existing shops show "No category" until one is set.
 - Category badge and filter on the Shops list, in the CSV, and optionally on the customer page header.
 
-### C2. Winners: one list of every reward won ☐
+### C2. Winners: one list of every reward won ☑
 
 - New table for each reward won: shop, customer, source (stamp card or scratch card), reward title, a short claim code (with QR), status (ready, redeemed, expired), won time, redeemed time, and who redeemed it.
 - **Stamp card:** each milestone reached adds a reward to Winners at once, not only the last stamp. The last milestone also starts the next card cycle, as today.
@@ -172,14 +172,14 @@ So this phase builds two new modules and changes how rewards are handed over. It
 - **Expiry:** optional, per shop (for example 30 days). Off by default.
 - **Moving over:** rewards customers have already unlocked but not claimed are added to Winners on deploy, so nobody loses a reward. Past handovers are copied in as redeemed.
 
-### C3. Module switches and digital menu ☐
+### C3. Module switches and digital menu ☑
 
 - Separate on/off switches for the stamp card, scratch card and digital menu in the owner's settings. Any mix can be on at the same time.
 - Each switch can also be allowed or blocked by the plan, the same way card styles and reward photos work today.
 - **Customer page tabs:** only the modules that are on, plus Winners: Menu | Stamp card | Scratch card | Winners.
 - **Digital menu:** sections and items (name in English and Gujarati, price, photo cropped like other images, veg / non-veg / egg mark, available or sold out, order). An item that is also a reward shows a "Redeemable" badge. The menu is visible without signing in.
 
-### C4. Scratch cards ☐
+### C4. Scratch cards ☑
 
 - The owner sets the prizes. Each prize has a title, an optional photo, a chance (for example 1 in 10), and an optional stock (for example only 20 free desserts). There is also a chance of "Better luck next time".
 - **When a customer gets a card (owner's choice):**
@@ -201,6 +201,8 @@ So this phase builds two new modules and changes how rewards are handed over. It
 ### Build order
 
 C1 → C2 → C3 → C4. C2 comes before scratch cards because scratch wins need the Winners list. Testing happens once, after all of Phase 4, as before.
+
+**On deploy (Phase 4):** after `prisma db push`, run `npm run migrate:winners` to see the counts, then `npm run migrate:winners -- --apply`. It moves unlocked, unclaimed rewards into Winners, copies past handovers in as redeemed and closes old redeem requests still waiting. Running it again changes nothing.
 
 ---
 

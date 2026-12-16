@@ -4,6 +4,8 @@ import { createCustomer } from "./new-customer";
 import { HttpError } from "./http";
 import { cooldownRemaining, expireStale } from "./stamps";
 import { toCardState, toPublicOffer, toPublicShop } from "./serialize";
+import { expireWins, recentWinners, toWinItem } from "./wins";
+import type { PublicMenuSection } from "./types";
 import { showDevMockBanner } from "./whatsapp";
 import type { CustomerClaims } from "./jwt";
 import type { CustomerView } from "./types";
@@ -12,7 +14,7 @@ import type { CustomerView } from "./types";
 export const REVIEW_PROMPT_INTERVAL_MS = 30 * 24 * 3600 * 1000;
 
 export async function findActiveShop(slug: string) {
-  const shop = await prisma.shop.findUnique({ where: { slug } });
+  const shop = await prisma.shop.findUnique({ where: { slug }, include: { category: { select: { name: true, nameGu: true, icon: true } } } });
   if (!shop) throw new HttpError(404, "Shop not found", "NOT_FOUND");
   if (!shop.isActive) throw new HttpError(403, "This shop is not accepting stamps right now", "SHOP_INACTIVE");
   return shop;
@@ -33,23 +35,49 @@ export async function upsertVerifiedCustomer(shopId: string, session: CustomerCl
 /** Below this, "2 people got this" reads as weak rather than persuasive, so it is not shown. */
 const SOCIAL_PROOF_MIN = 3;
 
-/** Customers who received each reward in the last 30 days, from approved redemptions. */
+/** Customers who won each stamp card reward in the last 30 days. */
 async function rewardSocialProof(shopId: string): Promise<Record<string, number>> {
-  const rows = await prisma.stampRequest.groupBy({
+  const rows = await prisma.win.groupBy({
     by: ["rewardId"],
     where: {
       shopId,
-      type: "REDEEM",
-      status: "APPROVED",
-      reversedAt: null,
+      source: "STAMP_CARD",
+      status: { in: ["PENDING", "REDEEMED"] },
       rewardId: { not: null },
-      handledAt: { gte: new Date(Date.now() - 30 * 24 * 3600 * 1000) },
+      wonAt: { gte: new Date(Date.now() - 30 * 24 * 3600 * 1000) },
     },
     _count: { _all: true },
   });
   const out: Record<string, number> = {};
   for (const r of rows) if (r.rewardId && r._count._all >= SOCIAL_PROOF_MIN) out[r.rewardId] = r._count._all;
   return out;
+}
+
+/** The shop's menu, sections and items in order. Sections with nothing in them are left out. */
+export async function publicMenu(shopId: string): Promise<PublicMenuSection[]> {
+  const sections = await prisma.menuSection.findMany({
+    where: { shopId },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    include: { items: { orderBy: [{ sortOrder: "asc" }, { name: "asc" }] } },
+  });
+  return sections
+    .filter((s) => s.items.length > 0)
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      nameGu: s.nameGu,
+      items: s.items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        nameGu: i.nameGu,
+        description: i.description,
+        price: i.price,
+        imageUrl: i.imageUrl,
+        diet: i.diet,
+        isAvailable: i.isAvailable,
+        redeemable: i.redeemable,
+      })),
+    }));
 }
 
 export async function buildCustomerView(slug: string, session: CustomerClaims | null): Promise<CustomerView> {
@@ -71,7 +99,22 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     askReview: false,
     needsName: false,
     socialProof: shop.showSocialProof ? await rewardSocialProof(shop.id) : {},
+    menu: [],
+    wins: [],
+    scratchCards: [],
+    winners: [],
+    scratchRules: null,
   };
+  if (view.shop.modules.scratch) {
+    view.scratchRules = {
+      perVisit: shop.scratchPerVisit,
+      milestones: [...shop.scratchMilestones].sort((a, b) => a - b),
+      limitCount: shop.scratchLimitCount,
+      limitPeriod: shop.scratchLimitPeriod === "week" ? "week" : "day",
+    };
+  }
+  if (view.shop.modules.menu) view.menu = await publicMenu(shop.id);
+  if (shop.showSocialProof && (view.shop.modules.stamp || view.shop.modules.scratch)) view.winners = await recentWinners(shop.id);
 
   if (!session) return view;
   const hasReviewLink = Boolean(view.shop.socialLinks.googleReview);
@@ -104,6 +147,15 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
   });
 
   for (const card of customer.cards) view.cards[card.offerId] = toCardState(card);
+  await expireWins({ customerId: customer.id });
+  const [wins, scratch] = await Promise.all([
+    prisma.win.findMany({ where: { customerId: customer.id, status: { not: "CANCELLED" } }, orderBy: { wonAt: "desc" }, take: 50 }),
+    view.shop.modules.scratch
+      ? prisma.scratchCard.findMany({ where: { customerId: customer.id, scratchedAt: null }, orderBy: { createdAt: "asc" } })
+      : Promise.resolve([]),
+  ]);
+  view.wins = wins.map(toWinItem);
+  view.scratchCards = scratch.map((c) => ({ id: c.id, reason: c.reason === "bonus" ? "bonus" : "visit", createdAt: c.createdAt.toISOString() }));
   for (const p of pending) {
     view.pending[p.offerId] = { id: p.id, type: p.type, rewardId: p.rewardId, expiresAt: p.expiresAt.toISOString() };
   }

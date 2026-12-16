@@ -27,7 +27,7 @@ export const GET = handle(async () => {
     prisma.stampRequest.count({ where: { shopId, status: "PENDING", expiresAt: { gt: now } } }),
     approvedSince("STAMP", today),
     approvedSince("STAMP", yesterday, today),
-    approvedSince("REDEEM", today),
+    prisma.win.count({ where: { shopId, status: "REDEEMED", redeemedAt: { gte: today } } }),
     prisma.customer.count({ where: { shopId, createdAt: { gte: today } } }),
     prisma.customer.count({ where: { shopId } }),
     prisma.$queryRaw<{ day: string; n: bigint }[]>`

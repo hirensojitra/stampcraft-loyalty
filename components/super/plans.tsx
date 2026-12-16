@@ -20,6 +20,8 @@ export interface PlanRow {
   maxOffers: number | null;
   rewardImages: boolean;
   welcomeStamps: boolean;
+  scratchCard: boolean;
+  digitalMenu: boolean;
   isActive: boolean;
   sortOrder: number;
   shops: number;
@@ -36,6 +38,8 @@ interface PlanForm {
   maxOffers: string;
   rewardImages: boolean;
   welcomeStamps: boolean;
+  scratchCard: boolean;
+  digitalMenu: boolean;
   sortOrder: string;
 }
 
@@ -50,6 +54,8 @@ const EMPTY: PlanForm = {
   maxOffers: "",
   rewardImages: true,
   welcomeStamps: true,
+  scratchCard: true,
+  digitalMenu: true,
   sortOrder: "0",
 };
 
@@ -87,6 +93,8 @@ export function Plans() {
             maxOffers: plan.maxOffers == null ? "" : String(plan.maxOffers),
             rewardImages: plan.rewardImages,
             welcomeStamps: plan.welcomeStamps,
+            scratchCard: plan.scratchCard,
+            digitalMenu: plan.digitalMenu,
             sortOrder: String(plan.sortOrder),
           },
     );
@@ -108,6 +116,8 @@ export function Plans() {
       maxOffers: num(form.maxOffers),
       rewardImages: form.rewardImages,
       welcomeStamps: form.welcomeStamps,
+      scratchCard: form.scratchCard,
+      digitalMenu: form.digitalMenu,
       sortOrder: num(form.sortOrder) ?? 0,
     };
     try {
@@ -207,6 +217,8 @@ export function Plans() {
               [
                 ["rewardImages", "Reward photos", "Owners can add a photo to each reward."],
                 ["welcomeStamps", "Welcome stamps", "Owners can give new customers free stamps."],
+                ["scratchCard", "Scratch cards", "Customers win prizes on scratch cards after a visit."],
+                ["digitalMenu", "Digital menu", "Owners can show their menu on the customer page."],
                 ["rewardAlerts", "WhatsApp reward alerts", "Customers get a WhatsApp message when a reward unlocks."],
               ] as const
             ).map(([key, label, hint]) => (
@@ -295,6 +307,8 @@ function PlanCard({ plan, onEdit, onArchive, onRestore }: { plan: PlanRow; onEdi
     [plan.rewardAlerts ? (plan.waMonthlyLimit == null ? "WhatsApp reward alerts" : `${plan.waMonthlyLimit} WhatsApp alerts a month`) : "WhatsApp reward alerts", plan.rewardAlerts],
     ["Reward photos", plan.rewardImages],
     ["Welcome stamps", plan.welcomeStamps],
+    ["Scratch cards", plan.scratchCard],
+    ["Digital menu", plan.digitalMenu],
   ];
   return (
     <article className="flex flex-col rounded-[var(--radius-ticket)] border border-line bg-card p-5">

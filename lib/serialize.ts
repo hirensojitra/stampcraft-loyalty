@@ -10,7 +10,9 @@ import type {
   SocialLinks,
 } from "./types";
 
-export function toPublicShop(shop: Shop): PublicShop {
+type ShopWithCategory = Shop & { category?: { name: string; nameGu: string | null; icon: string | null } | null };
+
+export function toPublicShop(shop: ShopWithCategory): PublicShop {
   return {
     id: shop.id,
     slug: shop.slug,
@@ -28,6 +30,12 @@ export function toPublicShop(shop: Shop): PublicShop {
     geofenceMeters: shop.geofenceMeters,
     showSocialProof: shop.showSocialProof,
     cooldownHours: shop.cooldownHours,
+    category: shop.category ? { name: shop.category.name, nameGu: shop.category.nameGu, icon: shop.category.icon } : null,
+    modules: {
+      stamp: shop.stampEnabled,
+      scratch: shop.scratchEnabled && shop.scratchAllowed && shop.stampEnabled,
+      menu: shop.menuEnabled && shop.menuAllowed,
+    },
   };
 }
 

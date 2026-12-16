@@ -5,13 +5,15 @@ import { Star } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
 import { skinProps } from "@/lib/color";
 import { SKINS } from "@/lib/skins";
-import type { CustomerView, PublicOffer, PublicReward, RealtimeEvent, RequestType } from "@/lib/types";
+import type { CustomerView, PublicOffer, RealtimeEvent, RequestType, ScratchResult, WinItem } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
 import { Button, Notice, Sheet, cx, useNow, useToast } from "../ui";
 import { ShopFooter } from "./shop-footer";
 import { NameForm, VerifyForm } from "./verify-form";
-import { ConfettiBurst, HomeScreenTip, JoinPitch, RewardCelebration } from "./card-extras";
+import { ConfettiBurst, HomeScreenTip, JoinPitch } from "./card-extras";
+import { MenuView, ScratchTab, TabBar, WinCelebration, WinnersTab, shopTabs, type TabId } from "./modules";
+import { categoryIcon } from "@/lib/categories";
 
 type UntilMap = Record<string, number>;
 
@@ -43,7 +45,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [celebrate, setCelebrate] = useState<{ offerId: string; reward: PublicReward } | null>(null);
+  const [celebrate, setCelebrate] = useState<WinItem | null>(null);
   const [burst, setBurst] = useState(false);
   const refreshing = useRef(false);
 
@@ -51,6 +53,30 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const gu = lang === "gu" ? "font-gu" : "";
   const shopName = lang === "gu" && shop.nameGu ? shop.nameGu : shop.name;
   const verified = Boolean(view.customer);
+  const tabs = shopTabs(view);
+  const [tab, setTab] = useState<TabId>(() => (tabs.includes("stamp") ? "stamp" : tabs.includes("scratch") ? "scratch" : (tabs[0] ?? "stamp")));
+  const activeTab: TabId = tabs.includes(tab) ? tab : (tabs[0] ?? "stamp");
+  const readyWins = view.wins.filter((w) => w.status === "PENDING").length;
+
+  /** Adds or updates one of this customer's wins; cancelled ones disappear. */
+  const upsertWin = useCallback((win: WinItem) => {
+    setView((v) => {
+      const rest = v.wins.filter((w) => w.id !== win.id);
+      return { ...v, wins: win.status === "CANCELLED" ? rest : [win, ...rest].sort((a, b) => b.wonAt.localeCompare(a.wonAt)) };
+    });
+  }, []);
+
+  const onScratched = useCallback(
+    (result: ScratchResult) => {
+      setView((v) => ({ ...v, scratchCards: v.scratchCards.filter((c) => c.id !== result.id) }));
+      if (result.win) {
+        upsertWin(result.win);
+        setBurst(true);
+        setTimeout(() => setBurst(false), 3600);
+      }
+    },
+    [upsertWin],
+  );
 
   const applyView = useCallback((next: CustomerView) => {
     setView(next);
@@ -108,6 +134,17 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       void refresh();
       return;
     }
+    if ((event.type === "win.created" || event.type === "win.updated") && event.shopId === shop.id) {
+      const before = view.wins.find((w) => w.id === event.win.id);
+      upsertWin(event.win);
+      if (event.type === "win.updated" && event.win.status === "REDEEMED" && before?.status !== "REDEEMED") {
+        toast(t("card.redeemApproved", { reward: event.win.rewardTitle }), "success");
+        if ("vibrate" in navigator) navigator.vibrate?.([40, 60, 120]);
+        setBurst(true);
+        setTimeout(() => setBurst(false), 3600);
+      }
+      return;
+    }
     if (event.type !== "request.updated" || event.shopId !== shop.id) return;
 
     // The counter undid a request (it's back in their queue) or the owner corrected the card.
@@ -132,19 +169,19 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       if (shop.cooldownHours > 0) {
         setCooldownUntil((c) => ({ ...c, [event.offerId]: Date.now() + shop.cooldownHours * 3600 * 1000 }));
       }
-      if (event.card) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
-      // Did this stamp reach a reward? Then it's a big moment, not a toast.
-      const before = view.cards[event.offerId]?.currentStamps ?? 0;
-      const after = event.card?.currentStamps ?? before;
-      const unlocked = view.offers
-        .find((o) => o.id === event.offerId)
-        ?.rewards.find((r) => before < r.stampsRequired && after >= r.stampsRequired);
+      if (event.card && event.card.currentStamps > 0) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
+      // Did this stamp win a reward? Then it's a big moment, not a toast.
+      const unlocked = event.wins?.[0] ?? null;
+      for (const w of event.wins ?? []) upsertWin(w);
       if ("vibrate" in navigator) navigator.vibrate?.(unlocked ? [40, 60, 40, 60, 160] : [30, 40, 60]);
       if (unlocked) {
-        setTimeout(() => setCelebrate({ offerId: event.offerId, reward: unlocked }), 650);
+        setTimeout(() => setCelebrate(unlocked), 650);
+      } else if (event.scratchCards) {
+        toast(t("scratch.gotOne"), "success");
       } else {
         toast(t("card.approved"), "success");
       }
+      if (event.scratchCards) void refresh();
       if (!unlocked && view.askReview && shop.socialLinks.googleReview) {
         setView((v) => ({ ...v, askReview: false }));
         recordReview("asked");
@@ -234,13 +271,20 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
             <h1 className={cx("skin-title truncate text-[19px] font-semibold leading-tight", lang === "gu" && shop.nameGu && "font-gu")}>
               {shopName}
             </h1>
-            {shop.tagline ? <p className="mt-0.5 truncate text-sm text-stone">{shop.tagline}</p> : null}
+            {shop.tagline ? (
+              <p className="mt-0.5 truncate text-sm text-stone">{shop.tagline}</p>
+            ) : shop.category ? (
+              <CategoryLine category={shop.category} />
+            ) : null}
           </div>
           <LangToggle />
         </header>
 
-        <main className="mt-7">
-          {!verified ? (
+        <main className="mt-5">
+          <TabBar tabs={tabs} active={activeTab} onChange={setTab} badges={{ winners: readyWins, scratch: view.scratchCards.length }} />
+          {activeTab === "menu" ? (
+            <MenuView menu={view.menu} />
+          ) : !verified ? (
             <>
               {view.offers[0] ? <JoinPitch offer={view.offers[0]} /> : null}
               <div className="ticket px-5 py-6">
@@ -254,6 +298,16 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                 <NameForm slug={shop.slug} onSaved={applyView} />
               </div>
             </>
+          ) : activeTab === "winners" ? (
+            <WinnersTab wins={view.wins} winners={view.winners} />
+          ) : activeTab === "scratch" ? (
+            <ScratchTab
+              slug={shop.slug}
+              cards={view.scratchCards}
+              rules={view.scratchRules}
+              onScratched={onScratched}
+              onShowWinners={() => setTab("winners")}
+            />
           ) : (
             <>
               <div className="mb-4 flex items-baseline justify-between gap-3">
@@ -294,21 +348,18 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                         pressedIndex={pressed?.offerId === offer.id ? pressed.index : null}
                         socialProof={view.socialProof}
                         renderRewardAction={(reward, state) => {
-                          if (state !== "ready") return null;
-                          if (pending?.type === "REDEEM" && pending.rewardId === reward.id) {
+                          if (state === "ready" && pending?.type === "REDEEM" && pending.rewardId === reward.id) {
                             return <span className="ink-pulse mr-3" aria-label={t("card.redeemWaiting")} />;
                           }
-                          return (
-                            <Button
-                              size="sm"
-                              variant="accent"
-                              disabled={Boolean(pending) || isBusy}
-                              onClick={() => void submit(offer, "REDEEM", reward.id)}
-                              className="h-11 px-4"
-                            >
-                              <span className={gu}>{t("card.redeem")}</span>
-                            </Button>
-                          );
+                          // Won this round: the code is in Winners.
+                          if (state === "redeemed" && view.wins.some((w) => w.status === "PENDING" && w.rewardTitle === reward.rewardTitle)) {
+                            return (
+                              <Button size="sm" variant="secondary" onClick={() => setTab("winners")} className="h-11 px-4">
+                                <span className={gu}>{t("scratch.showCode")}</span>
+                              </Button>
+                            );
+                          }
+                          return null;
                         }}
                       >
                         {pending?.type === "STAMP" ? (
@@ -356,14 +407,13 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
         <ShopFooter shop={shop} onReviewClick={verified ? () => recordReview("clicked") : undefined} />
       </div>
 
-      <RewardCelebration
-        reward={celebrate?.reward ?? null}
+      <WinCelebration
+        win={celebrate}
         onClose={() => setCelebrate(null)}
-        onRedeem={() => {
-          const offer = view.offers.find((o) => o.id === celebrate?.offerId);
-          const rewardId = celebrate?.reward.id;
+        onShowCode={() => {
           setCelebrate(null);
-          if (offer && rewardId) void submit(offer, "REDEEM", rewardId);
+          setTab("winners");
+          window.scrollTo({ top: 0, behavior: "smooth" });
         }}
       />
       <ConfettiBurst show={burst} />
@@ -393,3 +443,15 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   );
 }
 
+
+function CategoryLine({ category }: { category: NonNullable<CustomerView["shop"]["category"]> }) {
+  const { lang } = useI18n();
+  const Icon = categoryIcon(category.icon);
+  const label = lang === "gu" && category.nameGu ? category.nameGu : category.name;
+  return (
+    <p className={cx("mt-0.5 flex items-center gap-1 truncate text-sm text-stone", lang === "gu" && category.nameGu && "font-gu")}>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      {label}
+    </p>
+  );
+}

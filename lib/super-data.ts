@@ -23,7 +23,17 @@ export interface SuperShopRow {
   trialEndsAt: string | null;
   paidUntil: string | null;
   subscription: SubscriptionState;
-  limits: { maxStaff: number | null; maxOffers: number | null; rewardImages: boolean; welcomeStamps: boolean };
+  limits: {
+    maxStaff: number | null;
+    maxOffers: number | null;
+    rewardImages: boolean;
+    welcomeStamps: boolean;
+    scratchCard: boolean;
+    digitalMenu: boolean;
+  };
+  category: { id: string; name: string; icon: string | null } | null;
+  /** What the owner has switched on for customers (and the plan allows). */
+  modules: { stamp: boolean; scratch: boolean; menu: boolean };
   setup: SetupStep[];
   health: ShopHealth;
   whatsapp: {
@@ -44,6 +54,7 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
     orderBy: { createdAt: "desc" },
     include: {
       plan: { select: { id: true, name: true, priceMonthly: true, priceYearly: true } },
+      category: { select: { id: true, name: true, icon: true } },
       users: { where: { role: "SHOP_OWNER" }, select: { id: true, name: true, phone: true }, orderBy: { createdAt: "asc" }, take: 1 },
       _count: { select: { customers: true, offers: true } },
     },
@@ -56,9 +67,9 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
       where: { shopId: { in: ids }, type: "STAMP", status: "APPROVED", createdAt: { gte: since } },
       _count: { _all: true },
     }),
-    prisma.stampRequest.groupBy({
+    prisma.win.groupBy({
       by: ["shopId"],
-      where: { shopId: { in: ids }, type: "REDEEM", status: "APPROVED" },
+      where: { shopId: { in: ids }, status: "REDEEMED" },
       _count: { _all: true },
     }),
     prisma.whatsAppMessage.groupBy({
@@ -100,7 +111,11 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
         maxOffers: s.maxOffers,
         rewardImages: s.rewardImagesAllowed,
         welcomeStamps: s.welcomeStampsAllowed,
+        scratchCard: s.scratchAllowed,
+        digitalMenu: s.menuAllowed,
       },
+      category: s.category,
+      modules: { stamp: s.stampEnabled, scratch: s.scratchEnabled && s.scratchAllowed, menu: s.menuEnabled && s.menuAllowed },
       setup: setup.get(s.id) ?? [],
       health: health.get(s.id)!,
       whatsapp: {

@@ -61,6 +61,8 @@ export function planFeatures(plan: Plan, currentSkin: string): Prisma.ShopUpdate
     maxOffers: plan.maxOffers,
     rewardImagesAllowed: plan.rewardImages,
     welcomeStampsAllowed: plan.welcomeStamps,
+    scratchAllowed: plan.scratchCard,
+    menuAllowed: plan.digitalMenu,
   };
 }
 
@@ -97,9 +99,9 @@ export async function setupChecklists(shopIds: string[]): Promise<Map<string, Se
       where: { shopId: { in: shopIds }, type: "STAMP", status: "APPROVED" },
       _count: { _all: true },
     }),
-    prisma.stampRequest.groupBy({
+    prisma.win.groupBy({
       by: ["shopId"],
-      where: { shopId: { in: shopIds }, type: "REDEEM", status: "APPROVED" },
+      where: { shopId: { in: shopIds }, status: "REDEEMED" },
       _count: { _all: true },
     }),
   ]);

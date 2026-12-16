@@ -12,6 +12,8 @@ export const planSchema = z.object({
   maxOffers: z.number().int().min(1).max(1000).nullable(),
   rewardImages: z.boolean(),
   welcomeStamps: z.boolean(),
+  scratchCard: z.boolean().default(true),
+  digitalMenu: z.boolean().default(true),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
 });

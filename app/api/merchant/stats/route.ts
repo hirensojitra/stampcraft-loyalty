@@ -16,7 +16,7 @@ export const GET = handle(async () => {
     prisma.customer.count({ where: { shopId, waVerifiedAt: { not: null } } }),
     prisma.customer.count({ where: { shopId, totalVisits: { gte: 1 } } }),
     prisma.customer.count({ where: { shopId, totalVisits: { gte: 2 } } }),
-    prisma.stampRequest.count({ where: { shopId, type: "REDEEM", status: "APPROVED" } }),
+    prisma.win.count({ where: { shopId, status: "REDEEMED" } }),
   ]);
 
   return json({

@@ -36,7 +36,9 @@ export function ProfileForm({
   initialShop,
   appUrl,
   initialWhatsApp,
+  modules,
 }: {
+  modules?: React.ReactNode;
   initialShop: PublicShop;
   appUrl: string | null;
   initialWhatsApp: OwnerWhatsAppView;
@@ -182,6 +184,8 @@ export function ProfileForm({
     <div style={accentStyle(shop.themeAccent)}>
       {logoCrop.element}
       <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("profile.title")}</h1>
+
+      {modules ? <div className="mt-8 border-b border-line pb-2">{modules}</div> : null}
 
       <form onSubmit={save} className="mt-8">
         <Section title={t("profile.basics")}>

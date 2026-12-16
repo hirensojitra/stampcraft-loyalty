@@ -233,7 +233,7 @@ export function StampCard({
                           "num inline-flex size-9 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
                           state === "locked" && "border-line-strong text-stone",
                           state === "ready" && "border-accent bg-accent text-accent-ink",
-                          state === "redeemed" && "border-line text-muted line-through",
+                          state === "redeemed" && "border-approve bg-approve text-white",
                         )}
                         aria-label={t("card.unlockAt", { n: reward.stampsRequired })}
                       >
@@ -241,10 +241,10 @@ export function StampCard({
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className={cx("text-[15px] leading-snug", state === "redeemed" ? "text-muted line-through" : "text-ink")}>
+                      <p className={cx("text-[15px] leading-snug", state === "redeemed" ? "text-stone" : "text-ink")}>
                         {reward.rewardTitle}
                       </p>
-                      <p className={cx("mt-0.5 text-xs", state === "ready" ? "font-semibold text-accent" : "text-stone", gu)}>
+                      <p className={cx("mt-0.5 text-xs", state === "ready" ? "font-semibold text-accent" : state === "redeemed" ? "font-semibold text-approve" : "text-stone", gu)}>
                         {state === "ready"
                           ? t("card.unlocked")
                           : state === "redeemed"

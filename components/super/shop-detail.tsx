@@ -29,6 +29,8 @@ import { Button, Field, Input, Notice, Sheet, Switch, Textarea, cx, useToast } f
 import { PageHeader, Panel, Pill, Stat, StatusPill, day, inputDate, relative, shortDay } from "./kit";
 import { OneTimePassword } from "./people";
 import type { PlanRow } from "./plans";
+import { CategoryPill } from "./shops-list";
+import type { CategoryRow } from "@/lib/categories";
 
 interface PaymentRow {
   id: string;
@@ -179,6 +181,7 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
 
       <div className="mb-5 flex flex-wrap gap-1.5">
         {!shop.isActive ? <Pill tone="bad">Paused: owner, staff and customers are blocked</Pill> : null}
+        <CategoryPill category={shop.category} />
         <StatusPill status={sub.status} />
         {shop.plan ? <Pill tone="info">{shop.plan.name}</Pill> : null}
         {sub.locked ? (
@@ -242,7 +245,13 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
                   shop.limits.maxStaff == null ? "any staff" : `${shop.limits.maxStaff} staff`,
                   shop.limits.rewardImages ? "photos" : "no photos",
                   shop.limits.welcomeStamps ? "welcome stamps" : "no welcome stamps",
+                  shop.limits.scratchCard ? "scratch cards" : "no scratch cards",
+                  shop.limits.digitalMenu ? "menu" : "no menu",
                 ].join(" · ")}
+              />
+              <Row
+                label="Customer page"
+                value={[shop.modules.stamp && "Stamp card", shop.modules.scratch && "Scratch card", shop.modules.menu && "Menu"].filter(Boolean).join(", ") || "Nothing switched on"}
               />
               <Row label="Card styles" value={shop.allowedSkins.map((s) => SKINS[s].name).join(", ")} />
               <Row
@@ -331,6 +340,7 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
             <dl className="flex flex-col gap-3 px-5 py-4 text-[15px]">
               <Row label="Customer link" value={<a href={`/s/${shop.slug}`} target="_blank" rel="noopener noreferrer" className="break-all underline-offset-4 hover:underline">{`${appUrl}/s/${shop.slug}`}</a>} />
               {shop.nameGu ? <Row label="Gujarati name" value={<span className="font-gu">{shop.nameGu}</span>} /> : null}
+              <Row label="Category" value={shop.category?.name ?? "Not set"} />
               <Row label="Customer style" value={SKINS[shop.customerSkin].name} />
             </dl>
           </Panel>
@@ -540,6 +550,8 @@ interface LimitsForm {
   maxStaff: string;
   rewardImagesAllowed: boolean;
   welcomeStampsAllowed: boolean;
+  scratchAllowed: boolean;
+  menuAllowed: boolean;
   allowedSkins: SkinId[];
   waRewardAlertsAllowed: boolean;
   waMonthlyLimit: string;
@@ -559,6 +571,8 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       maxStaff: s(shop.limits.maxStaff),
       rewardImagesAllowed: shop.limits.rewardImages,
       welcomeStampsAllowed: shop.limits.welcomeStamps,
+      scratchAllowed: shop.limits.scratchCard,
+      menuAllowed: shop.limits.digitalMenu,
       allowedSkins: shop.allowedSkins,
       waRewardAlertsAllowed: shop.whatsapp.rewardAlertsAllowed,
       waMonthlyLimit: s(shop.whatsapp.monthlyLimit),
@@ -585,6 +599,8 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       maxStaff: s(plan.maxStaff),
       rewardImagesAllowed: plan.rewardImages,
       welcomeStampsAllowed: plan.welcomeStamps,
+      scratchAllowed: plan.scratchCard,
+      menuAllowed: plan.digitalMenu,
       allowedSkins: plan.allowedSkins,
       waRewardAlertsAllowed: plan.rewardAlerts,
       waMonthlyLimit: s(plan.waMonthlyLimit),
@@ -607,6 +623,8 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
           maxStaff: n(form.maxStaff),
           rewardImagesAllowed: form.rewardImagesAllowed,
           welcomeStampsAllowed: form.welcomeStampsAllowed,
+          scratchAllowed: form.scratchAllowed,
+          menuAllowed: form.menuAllowed,
           allowedSkins: form.allowedSkins,
           waRewardAlertsAllowed: form.waRewardAlertsAllowed,
           waMonthlyLimit: form.waRewardAlertsAllowed ? n(form.waMonthlyLimit) : shop.whatsapp.monthlyLimit,
@@ -663,6 +681,8 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
             [
               ["rewardImagesAllowed", "Reward photos"],
               ["welcomeStampsAllowed", "Welcome stamps"],
+              ["scratchAllowed", "Scratch cards"],
+              ["menuAllowed", "Digital menu"],
               ["waRewardAlertsAllowed", "WhatsApp reward alerts"],
             ] as const
           ).map(([key, label]) => (
@@ -904,13 +924,17 @@ function slugify(value: string) {
 
 function EditSheet({ open, onClose, shop, appUrl, onSaved }: { open: boolean; onClose: () => void; shop: SuperShopRow; appUrl: string; onSaved: () => Promise<void> }) {
   const toast = useToast();
-  const [form, setForm] = useState({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug });
+  const [form, setForm] = useState({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug, categoryId: shop.category?.id ?? "" });
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
-      setForm({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug });
+      setForm({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug, categoryId: shop.category?.id ?? "" });
       setError(null);
+      api<{ categories: CategoryRow[] }>("/api/super/categories")
+        .then((r) => setCategories(r.categories))
+        .catch(() => undefined);
     }
   }, [open, shop]);
 
@@ -919,7 +943,7 @@ function EditSheet({ open, onClose, shop, appUrl, onSaved }: { open: boolean; on
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/super/shops/${shop.id}`, { method: "PATCH", body: { name: form.name, nameGu: form.nameGu.trim() || null, slug: form.slug } });
+      await api(`/api/super/shops/${shop.id}`, { method: "PATCH", body: { name: form.name, nameGu: form.nameGu.trim() || null, slug: form.slug, categoryId: form.categoryId || undefined } });
       toast(`${form.name.trim()} saved`, "success");
       onClose();
       await onSaved();
@@ -939,6 +963,27 @@ function EditSheet({ open, onClose, shop, appUrl, onSaved }: { open: boolean; on
         </Field>
         <Field label="Customer link" hint={`${appUrl}/s/${form.slug || "your-shop"}`}>
           {(id) => <Input id={id} value={form.slug} onChange={(e) => setForm({ ...form, slug: slugify(e.target.value) })} required minLength={3} />}
+        </Field>
+        <Field label="Business category">
+          {(id) => (
+            <select
+              id={id}
+              required
+              value={form.categoryId}
+              onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+              className="h-12 rounded-xl border border-line bg-card px-3 text-[15px] hover:border-line-strong focus:border-ink focus:outline-none"
+            >
+              <option value="">Choose a category</option>
+              {categories
+                .filter((c) => c.isActive || c.id === shop.category?.id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.isActive ? "" : " (off)"}
+                  </option>
+                ))}
+            </select>
+          )}
         </Field>
         {form.slug !== shop.slug ? (
           <Notice tone="warn">Changing the link breaks QR codes and links already printed or shared for /s/{shop.slug}. The owner will need to print a new QR code.</Notice>
