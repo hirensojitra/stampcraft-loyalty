@@ -24,6 +24,8 @@ export interface WaConfig {
   otpTemplateName: string;
   otpLangEn: string;
   otpLangGu: string;
+  /** Separate Gujarati template; empty means otpTemplateName in Gujarati. */
+  otpTemplateNameGu: string;
   rewardAlertsEnabled: boolean;
   rewardTemplateName: string;
   rewardTemplateLang: string;
@@ -51,6 +53,7 @@ function fromEnv(): WaConfig {
     otpTemplateName: process.env.WA_OTP_TEMPLATE_NAME || "stampcraft_otp",
     otpLangEn: process.env.WA_OTP_LANG_EN || "en",
     otpLangGu: process.env.WA_OTP_LANG_GU || "gu",
+    otpTemplateNameGu: process.env.WA_OTP_TEMPLATE_NAME_GU || "",
     rewardAlertsEnabled: process.env.WA_SEND_REWARD_ALERTS === "true",
     rewardTemplateName: process.env.WA_REWARD_TEMPLATE_NAME || "stampcraft_reward_unlocked",
     rewardTemplateLang: process.env.WA_REWARD_TEMPLATE_LANG || "en",
@@ -78,6 +81,7 @@ export async function getWaConfig(): Promise<WaConfig> {
       otpTemplateName: row.otpTemplateName,
       otpLangEn: row.otpLangEn,
       otpLangGu: row.otpLangGu,
+      otpTemplateNameGu: row.otpTemplateNameGu,
       rewardAlertsEnabled: row.rewardAlertsEnabled,
       rewardTemplateName: row.rewardTemplateName,
       rewardTemplateLang: row.rewardTemplateLang,
@@ -183,15 +187,22 @@ async function getFromMeta<T>(config: WaConfig, path: string): Promise<T> {
  * Authentication templates take the code as the body parameter AND as the
  * "copy code" URL button parameter (index 0).
  */
+/** The sign-in template and language for a customer's language. */
+export function otpTemplateFor(config: WaConfig, lang: Lang): { name: string; language: string } {
+  if (lang === "gu") return { name: config.otpTemplateNameGu || config.otpTemplateName, language: config.otpLangGu };
+  return { name: config.otpTemplateName, language: config.otpLangEn };
+}
+
 function otpMessage(config: WaConfig, phone: string, otp: string, lang: Lang) {
+  const tpl = otpTemplateFor(config, lang);
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
     to: `91${phone}`,
     type: "template",
     template: {
-      name: config.otpTemplateName,
-      language: { code: lang === "gu" ? config.otpLangGu : config.otpLangEn },
+      name: tpl.name,
+      language: { code: tpl.language },
       components: [
         { type: "body", parameters: [{ type: "text", text: otp }] },
         { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: otp }] },
@@ -354,8 +365,8 @@ export async function checkWhatsApp(): Promise<WaCheckResult> {
         `${config.businessAccountId}/message_templates?fields=name,language,status&limit=200`,
       );
       const wanted = [
-        { name: config.otpTemplateName, language: config.otpLangEn },
-        { name: config.otpTemplateName, language: config.otpLangGu },
+        otpTemplateFor(config, "en"),
+        otpTemplateFor(config, "gu"),
         ...(config.rewardAlertsEnabled ? [{ name: config.rewardTemplateName, language: config.rewardTemplateLang }] : []),
       ];
       result.templates = wanted.map((w) => {

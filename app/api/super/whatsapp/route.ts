@@ -37,6 +37,8 @@ const schema = z.object({
   otpTemplateName: templateName,
   otpLangEn: langCode,
   otpLangGu: langCode,
+  /** Empty: use otpTemplateName for Gujarati too. */
+  otpTemplateNameGu: z.union([templateName, z.literal("")]).optional().default(""),
   rewardAlertsEnabled: z.boolean(),
   rewardTemplateName: templateName,
   rewardTemplateLang: langCode,
@@ -80,6 +82,7 @@ export const PUT = handle(async (req: Request) => {
     otpTemplateName: body.otpTemplateName,
     otpLangEn: body.otpLangEn,
     otpLangGu: body.otpLangGu,
+    otpTemplateNameGu: body.otpTemplateNameGu,
     rewardAlertsEnabled: body.rewardAlertsEnabled,
     rewardTemplateName: body.rewardTemplateName,
     rewardTemplateLang: body.rewardTemplateLang,

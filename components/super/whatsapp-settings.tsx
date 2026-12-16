@@ -17,6 +17,7 @@ interface Settings {
   otpTemplateName: string;
   otpLangEn: string;
   otpLangGu: string;
+  otpTemplateNameGu: string;
   rewardAlertsEnabled: boolean;
   rewardTemplateName: string;
   rewardTemplateLang: string;
@@ -251,7 +252,7 @@ export function WhatsAppSettings() {
 
         <Card title="Customer verification (OTP)">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Authentication template" className="sm:col-span-3" hint="Approved template with a Copy code button.">
+            <Field label="Authentication template" className="sm:col-span-3" hint="Approved template with a Copy code button. Used for English, and for Gujarati unless a Gujarati template is set below.">
               {(id) => <Input id={id} value={form.otpTemplateName} onChange={(e) => set({ otpTemplateName: e.target.value.trim() })} />}
             </Field>
             <Field label="English language code">
@@ -259,6 +260,16 @@ export function WhatsAppSettings() {
             </Field>
             <Field label="Gujarati language code">
               {(id) => <Input id={id} value={form.otpLangGu} onChange={(e) => set({ otpLangGu: e.target.value.trim() })} />}
+            </Field>
+            <Field
+              label="Gujarati template"
+              optional="optional"
+              className="sm:col-span-3"
+              hint="Only if Gujarati codes use a separately named template, e.g. stampcraft_otp_gu. Leave empty to use the template above in Gujarati."
+            >
+              {(id) => (
+                <Input id={id} value={form.otpTemplateNameGu} placeholder={form.otpTemplateName} onChange={(e) => set({ otpTemplateNameGu: e.target.value.trim() })} />
+              )}
             </Field>
           </div>
         </Card>

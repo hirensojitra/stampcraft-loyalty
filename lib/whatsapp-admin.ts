@@ -18,6 +18,7 @@ export async function whatsappSettingsView() {
     otpTemplateName: c.otpTemplateName,
     otpLangEn: c.otpLangEn,
     otpLangGu: c.otpLangGu,
+    otpTemplateNameGu: c.otpTemplateNameGu,
     rewardAlertsEnabled: c.rewardAlertsEnabled,
     rewardTemplateName: c.rewardTemplateName,
     rewardTemplateLang: c.rewardTemplateLang,

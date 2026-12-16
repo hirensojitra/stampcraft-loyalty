@@ -328,6 +328,8 @@ model WhatsAppSettings {
   otpTemplateName     String   @default("stampcraft_otp")
   otpLangEn           String   @default("en")
   otpLangGu           String   @default("gu")
+  /// Separate template for Gujarati codes; empty = otpTemplateName in the Gujarati language
+  otpTemplateNameGu   String   @default("")
   rewardAlertsEnabled Boolean  @default(false)
   rewardTemplateName  String   @default("stampcraft_reward_unlocked")
   rewardTemplateLang  String   @default("en")
