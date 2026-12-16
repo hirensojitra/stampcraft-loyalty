@@ -18,6 +18,7 @@ import type {
 } from "@/lib/types";
 import { useI18n } from "../i18n-provider";
 import { Button, Notice, Sheet, cx } from "../ui";
+import { ConfettiBurst } from "./card-extras";
 
 export type TabId = "menu" | "stamp" | "scratch" | "winners";
 
@@ -28,7 +29,8 @@ export function shopTabs(view: CustomerView): TabId[] {
   if (m.menu) tabs.push("menu");
   if (m.stamp) tabs.push("stamp");
   if (m.scratch) tabs.push("scratch");
-  if (m.stamp || m.scratch) tabs.push("winners");
+  // Someone with rewards keeps their codes even if the owner turns the games off.
+  if (m.stamp || m.scratch || view.wins.length > 0) tabs.push("winners");
   return tabs;
 }
 
@@ -86,14 +88,14 @@ export function TabBar({
 
 const DIET_COLOUR: Record<DietName, string> = { VEG: "#1e8a3c", NONVEG: "#b3261e", EGG: "#c98a00" };
 
-export function DietMark({ diet }: { diet: DietName }) {
+/** The veg / non-veg / egg square. Decorative when a text label sits next to it. */
+export function DietMark({ diet, decorative }: { diet: DietName; decorative?: boolean }) {
   const { t } = useI18n();
   return (
     <span
       className="inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px]"
       style={{ borderColor: DIET_COLOUR[diet] }}
-      role="img"
-      aria-label={t(`menu.diet.${diet}` as DictKey)}
+      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": t(`menu.diet.${diet}` as DictKey) })}
     >
       <span className="size-2 rounded-full" style={{ backgroundColor: DIET_COLOUR[diet] }} />
     </span>
@@ -380,7 +382,7 @@ function ScratchCardView({ slug, card, onResult }: { slug: string; card: Scratch
 
   return (
     <div>
-      <div className="ticket relative overflow-hidden" style={{ aspectRatio: "16 / 10" }}>
+      <div className="ticket relative select-none overflow-hidden" style={{ aspectRatio: "16 / 10" }}>
         <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center" aria-live="polite">
           {result ? (
             result.isWin ? (
@@ -611,6 +613,7 @@ export function WinCelebration({ win, onShowCode, onClose }: { win: WinItem | nu
   if (!win) return null;
   return (
     <Sheet open onClose={onClose} title={t("celebrate.title")} closeLabel={t("common.close")}>
+      <ConfettiBurst show />
       <div className="flex flex-col items-center text-center">
         <div className="reward-pop">
           {win.imageUrl ? (

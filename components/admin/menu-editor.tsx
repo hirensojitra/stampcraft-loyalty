@@ -372,7 +372,7 @@ export function MenuEditor({ enabled, allowed }: { enabled: boolean; allowed: bo
                       gu,
                     )}
                   >
-                    {d ? <DietMark diet={d} /> : null}
+                    {d ? <DietMark diet={d} decorative /> : null}
                     {d ? t(`menu.diet.${d}` as DictKey) : t("menuAdmin.dietNone")}
                   </button>
                 ))}

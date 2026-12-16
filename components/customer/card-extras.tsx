@@ -77,46 +77,7 @@ function Confetti() {
   );
 }
 
-/** Big moment when a stamp unlocks a reward. */
-export function RewardCelebration({
-  reward,
-  onRedeem,
-  onClose,
-}: {
-  reward: PublicReward | null;
-  onRedeem: () => void;
-  onClose: () => void;
-}) {
-  const { t, lang } = useI18n();
-  const gu = lang === "gu" ? "font-gu" : "";
-  if (!reward) return null;
-  return (
-    <>
-      <Confetti />
-      <Sheet open onClose={onClose} title={t("celebrate.title")} closeLabel={t("common.close")}>
-        <div className="flex flex-col items-center text-center">
-          <div className="reward-pop">
-            <RewardThumb reward={reward} className="size-40 shadow-[0_24px_50px_-24px_rgba(0,0,0,0.45)]" iconClassName="text-accent" />
-          </div>
-          <p className="mt-5 text-[22px] font-semibold leading-tight text-ink">{reward.rewardTitle}</p>
-          {reward.rewardNote ? <p className="mt-1.5 text-sm text-stone">{reward.rewardNote}</p> : null}
-          <p className={cx("mt-3 text-[15px] leading-relaxed text-stone", gu)}>{t("celebrate.body")}</p>
-        </div>
-        <div className="mt-6 flex flex-col gap-2">
-          <Button size="lg" variant="accent" block onClick={onRedeem}>
-            <Gift className="size-5" aria-hidden />
-            <span className={gu}>{t("celebrate.redeemNow")}</span>
-          </Button>
-          <Button size="lg" variant="ghost" block onClick={onClose}>
-            <span className={gu}>{t("celebrate.later")}</span>
-          </Button>
-        </div>
-      </Sheet>
-    </>
-  );
-}
-
-/** Confetti only, for a reward handed over. */
+/** A burst of confetti for a big moment: a reward won or handed over. */
 export function ConfettiBurst({ show }: { show: boolean }) {
   return show ? <Confetti /> : null;
 }
