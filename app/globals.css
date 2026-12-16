@@ -407,3 +407,45 @@ body {
   .scratch-shine, .scratch-hand, .scratch-win { animation: none; }
   .scratch-shine { display: none; }
 }
+
+/* Counter PIN card on the customer page. */
+.pin-card {
+  background:
+    radial-gradient(120% 80% at 100% 0%, color-mix(in oklab, var(--accent) 55%, white) 0%, transparent 55%),
+    linear-gradient(140deg, var(--accent) 0%, color-mix(in oklab, var(--accent) 70%, black) 100%);
+}
+.pin-blob {
+  position: absolute;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.pin-blob-a { width: 170px; height: 170px; right: -60px; bottom: -80px; animation: float-y 6s ease-in-out infinite; }
+.pin-blob-b { width: 90px; height: 90px; left: -30px; top: -40px; animation: float-y 7.5s ease-in-out infinite reverse; }
+.pin-flip { animation: pin-flip 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; transform-origin: 50% 50%; }
+@keyframes pin-flip {
+  0% { transform: perspective(300px) rotateX(-90deg); opacity: 0; }
+  100% { transform: perspective(300px) rotateX(0); opacity: 1; }
+}
+.pin-skeleton {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.55));
+  background-size: 200% 100%;
+  animation: pin-shimmer 1.2s linear infinite;
+}
+@keyframes pin-shimmer { to { background-position: -200% 0; } }
+.pin-sand { animation: pin-sand 2.4s ease-in-out infinite; }
+@keyframes pin-sand { 0%, 70% { transform: rotate(0); } 85%, 100% { transform: rotate(180deg); } }
+.pin-big { background: linear-gradient(160deg, var(--accent), color-mix(in oklab, var(--accent) 55%, black)); animation: sheet-up 0.25s ease-out; }
+
+/* Staff PIN keypad. */
+.pin-shake { animation: pin-shake 0.4s ease-in-out; }
+@keyframes pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+.pin-pop { animation: reward-pop 0.5s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-blob-a, .pin-blob-b, .pin-flip, .pin-skeleton, .pin-sand, .pin-shake, .pin-pop, .pin-big { animation: none; }
+}

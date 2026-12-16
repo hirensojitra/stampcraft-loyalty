@@ -598,7 +598,7 @@ export function OffersBuilder({ initialAccent, shopCooldownHours }: { initialAcc
                   card={{ offerId: "preview", currentStamps: previewStamps, completedCycles: 0, redeemedRewardIds: [] }}
                 >
                   <div className="flex h-14 w-full items-center justify-center rounded-2xl bg-accent text-base font-medium text-accent-ink">
-                    <span className={gu}>{t("card.claim")}</span>
+                    <span className={gu}>{t("pin.ready")}</span>
                   </div>
                 </StampCard>
               </div>

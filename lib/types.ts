@@ -66,6 +66,8 @@ export interface PublicShop {
   /** Customer card style in effect (a locked choice falls back to Classic). */
   skin: SkinId;
   geofenceMeters: number | null;
+  /** Staff must type the bill when giving a stamp with a PIN. */
+  pinBillRequired: boolean;
   /** Owner switch: show real "N customers got this" counts on the card. */
   showSocialProof: boolean;
   cooldownHours: number;

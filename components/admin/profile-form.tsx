@@ -59,7 +59,7 @@ export function ProfileForm({
     youtube: initialShop.socialLinks.youtube ?? "",
     whatsapp: initialShop.socialLinks.whatsapp ?? "",
   });
-  const [geofence, setGeofence] = useState(initialShop.geofenceMeters ? String(initialShop.geofenceMeters) : "");
+  const [billRequired, setBillRequired] = useState(initialShop.pinBillRequired);
   const [lat, setLat] = useState(initialShop.lat != null ? String(initialShop.lat) : "");
   const [lng, setLng] = useState(initialShop.lng != null ? String(initialShop.lng) : "");
   const [locating, setLocating] = useState(false);
@@ -157,7 +157,7 @@ export function ProfileForm({
           lng: parseCoord(lng),
           openingHours: hours,
           socialLinks: links,
-          geofenceMeters: geofence.trim() ? Math.round(Number(geofence)) : null,
+          pinBillRequired: billRequired,
           themeAccent: shop.themeAccent.toUpperCase(),
         },
       });
@@ -320,27 +320,21 @@ export function ProfileForm({
           ))}
         </Section>
 
-        <Section title={t("profile.locationCheck")}>
-          <p className={cx("-mt-1 text-sm text-stone", gu)}>{t("profile.rulesMoved")}</p>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={t("profile.geofence")} hint={t("profile.geofenceHint")} optional={t("common.optional")}>
-              {(id) => (
-                <Input
-                  id={id}
-                  type="number"
-                  min={25}
-                  max={5000}
-                  className="num"
-                  value={geofence}
-                  onChange={(e) => setGeofence(e.target.value)}
-                />
-              )}
-            </Field>
+        <Section title={t("profile.counter")}>
+          <p className={cx("-mt-1 text-sm text-stone", gu)}>
+            {t("profile.counterHint")} {t("profile.rulesMoved")}
+          </p>
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-card px-4 py-3">
+            <div>
+              <p className={cx("text-[15px] font-medium", gu)}>{t("profile.billRequired")}</p>
+              <p className={cx("text-sm text-stone", gu)}>{t("profile.billRequiredHint")}</p>
+            </div>
+            <Switch checked={billRequired} onChange={setBillRequired} label={t("profile.billRequired")} />
           </div>
-          <div>
-            <p className={cx("mb-2 text-sm font-medium", gu)}>{t("profile.accent")}</p>
-            <AccentPicker value={shop.themeAccent} onChange={(v) => patch({ themeAccent: v })} label={t("profile.accent")} />
-          </div>
+        </Section>
+
+        <Section title={t("profile.accent")}>
+          <AccentPicker value={shop.themeAccent} onChange={(v) => patch({ themeAccent: v })} label={t("profile.accent")} />
         </Section>
 
         <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-paper/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:bottom-0 lg:-mx-10 lg:px-10">

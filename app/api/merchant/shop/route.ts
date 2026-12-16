@@ -22,7 +22,8 @@ const schema = z
     openingHours: openingHoursSchema,
     socialLinks: socialLinksSchema,
     cooldownHours: z.number().int().min(0, "Cooldown cannot be negative").max(720),
-    geofenceMeters: z.number().int().min(25, "Use at least 25 m").max(5000).nullable(),
+    /** Staff must type the bill when giving a stamp with a PIN. */
+    pinBillRequired: z.boolean(),
     themeAccent: hexColor,
     customerSkin: z.enum(SKIN_IDS),
     showSocialProof: z.boolean(),
@@ -46,17 +47,11 @@ export const PATCH = handle(async (req: Request) => {
   await assertCanEdit(user.shopId);
 
   const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId } });
-  const lat = body.lat === undefined ? shop.lat : body.lat;
-  const lng = body.lng === undefined ? shop.lng : body.lng;
-  const geofence = body.geofenceMeters === undefined ? shop.geofenceMeters : body.geofenceMeters;
   if (body.customerSkin && !normalizeAllowedSkins(shop.allowedSkins).includes(body.customerSkin)) {
     throw new HttpError(403, "This card style is not unlocked for your shop", "SKIN_LOCKED");
   }
   if (body.scratchEnabled && !shop.scratchAllowed) throw new HttpError(403, "Scratch cards aren't in your plan", "MODULE_NOT_IN_PLAN");
   if (body.menuEnabled && !shop.menuAllowed) throw new HttpError(403, "The digital menu isn't in your plan", "MODULE_NOT_IN_PLAN");
-  if (geofence && (lat == null || lng == null)) {
-    throw new HttpError(400, "Capture the shop location before turning on the geofence", "VALIDATION");
-  }
 
   const updated = await prisma.shop.update({
     where: { id: user.shopId },
@@ -71,7 +66,7 @@ export const PATCH = handle(async (req: Request) => {
       openingHours: body.openingHours,
       socialLinks: body.socialLinks,
       cooldownHours: body.cooldownHours,
-      geofenceMeters: body.geofenceMeters,
+      pinBillRequired: body.pinBillRequired,
       themeAccent: body.themeAccent,
       customerSkin: body.customerSkin,
       showSocialProof: body.showSocialProof,

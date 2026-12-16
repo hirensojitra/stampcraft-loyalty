@@ -4,9 +4,7 @@ import type { Offer, OfferReward, Shop, Win } from "@prisma/client";
 import { prisma } from "./db";
 import { redis } from "./redis";
 import { HttpError } from "./http";
-import { haversineMeters } from "./geo";
 import { channels, publish } from "./realtime";
-import { notifyShop } from "./push";
 import { sendRewardAlert } from "./whatsapp";
 import { queueInclude, toCardState, toQueueItem } from "./serialize";
 import { grantScratchCards } from "./scratch";
@@ -242,93 +240,7 @@ export async function expireStale(where: { shopId?: string; customerId?: string 
 
 // ─── Customer creates a request ──────────────────────────────────────────
 
-export async function createCustomerRequest(args: {
-  shop: Shop;
-  customerId: string;
-  offerId: string;
-  type: RequestType;
-  rewardId?: string | null;
-  coords?: { lat: number; lng: number; accuracy?: number } | null;
-}) {
-  const { shop, customerId, offerId, type } = args;
-  if (type === "REDEEM") {
-    throw new HttpError(409, "Rewards are in your Winners tab. Show the code at the counter.", "USE_WINNERS");
-  }
-  if (!shop.stampEnabled) throw new HttpError(409, "This shop isn't giving stamps right now", "STAMPS_OFF");
-  await expireStale({ customerId });
-
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, shopId: shop.id, isActive: true },
-    include: { rewards: true },
-  });
-  if (!offer) throw new HttpError(404, "Offer not found", "NOT_FOUND");
-
-  const existing = await prisma.stampRequest.findFirst({
-    where: { customerId, offerId, status: "PENDING" },
-    include: queueInclude,
-  });
-  if (existing) return existing; // idempotent: a second tap re-uses the open request
-
-  if (shop.geofenceMeters && shop.lat != null && shop.lng != null) {
-    if (!args.coords) throw new HttpError(400, "Location is required to claim here", "LOCATION_REQUIRED");
-    const distance = haversineMeters(shop.lat, shop.lng, args.coords.lat, args.coords.lng);
-    const tolerance = Math.min(args.coords.accuracy ?? 0, 100);
-    if (distance > shop.geofenceMeters + tolerance) {
-      throw new HttpError(403, "You need to be at the shop to claim", "GEOFENCE", { distance: Math.round(distance) });
-    }
-  }
-
-  const card = await prisma.customerCard.findUnique({ where: { customerId_offerId: { customerId, offerId } } });
-  const cardState = card ? toCardState(card) : null;
-  let rewardId: string | null = null;
-
-  if (type === "STAMP") {
-    const remaining = await cooldownRemaining(customerId, offerId);
-    if (remaining > 0) {
-      throw new HttpError(429, "Stamp already collected recently", "COOLDOWN", { retryAfter: remaining });
-    }
-    if (isBlockedFull(offer, cardState)) {
-      throw new HttpError(409, "Card is full — redeem the reward first", "CARD_FULL");
-    }
-  } else {
-    if (!args.rewardId) throw new HttpError(400, "Choose a reward to redeem", "VALIDATION");
-    const eligible = redeemableRewards(offer, cardState).some((r) => r.id === args.rewardId);
-    if (!eligible) throw new HttpError(409, "This reward is not available yet", "REWARD_LOCKED");
-    rewardId = args.rewardId;
-  }
-
-  const created = await prisma.stampRequest.create({
-    data: {
-      shopId: shop.id,
-      customerId,
-      offerId,
-      type,
-      rewardId,
-      expiresAt: new Date(Date.now() + PENDING_TTL_MS),
-    },
-    include: queueInclude,
-  });
-
-  const item = toQueueItem(created);
-  await publish(channels.shop(shop.id), { type: "request.created", request: item });
-
-  const title = type === "STAMP" ? "New stamp request" : "Reward redemption";
-  const body =
-    type === "STAMP"
-      ? `${item.customer.name} · ${item.offer.title} (${item.currentStamps}/${item.offer.totalStamps})`
-      : `${item.customer.name} · ${item.reward?.rewardTitle ?? ""}`;
-  notifyShop(shop.id, {
-    title,
-    body,
-    url: "/admin",
-    tag: created.id,
-    requestId: created.id,
-    requestType: type,
-    customerName: item.customer.name,
-  }).catch((err) => console.error("[push] notify failed", err));
-
-  return created;
-}
+// Customers no longer send stamp requests: staff stamp with the customer's PIN (lib/counter-pin.ts).
 
 // ─── Merchant approves / declines ────────────────────────────────────────
 
@@ -537,19 +449,21 @@ export async function manualAward(args: {
   await Promise.all(result.wins.map((w) => announceWin("win.created", w.id)));
 
   const cardState = toCardState(result.card);
-  await publish(channels.customer(customer.phone), {
-    type: "request.updated",
+  const event = {
+    type: "request.updated" as const,
     requestId: result.request.id,
     shopId,
     offerId,
     requestType: type,
-    status: "APPROVED",
+    status: "APPROVED" as const,
     card: cardState,
     rewardTitle: result.rewardTitle,
     wins: result.wins.map(toWinItem),
     scratchCards: result.scratchCards,
     waitSeconds,
-  });
+  };
+  // The shop's other counter screens refresh their list too.
+  await Promise.all([publish(channels.customer(customer.phone), event), publish(channels.shop(shopId), event)]);
   return { card: cardState, requestId: result.request.id, wins: result.wins.map(toWinItem), scratchCards: result.scratchCards };
 }
 

@@ -93,6 +93,8 @@ model Shop {
   socialLinks     Json     @default("{}")
   cooldownHours   Int      @default(12)
   geofenceMeters  Int?
+  /// Staff must enter the bill amount when giving a stamp with the customer's PIN
+  pinBillRequired Boolean @default(false)
   themeAccent     String   @default("#C84B31")
   /// Customer card style chosen by the owner (see lib/skins.ts)
   customerSkin    String   @default("classic")

@@ -129,7 +129,7 @@ function CustomerPreview({ skin, shop, offer }: { skin: SkinId; shop: StudioShop
               }
             >
               <Button size="lg" variant="accent" block tabIndex={-1}>
-                <span className={gu}>{t("card.claim")}</span>
+                <span className={gu}>{t("pin.ready")}</span>
               </Button>
             </StampCard>
           </div>

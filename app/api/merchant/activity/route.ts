@@ -46,7 +46,7 @@ export const GET = handle(async () => {
       offerTitle: r.offer.title,
       rewardTitle: r.reward?.rewardTitle ?? null,
       billAmount: r.billAmount,
-      note: r.fromCounter && r.note === "Counter entry" ? null : r.note,
+      note: r.fromCounter && (r.note === "Counter entry" || r.note === "PIN") ? null : r.note,
       handledBy: r.handledBy?.name ?? null,
       reversedBy: r.reversedBy?.name ?? null,
       undoUntil: undoable ? new Date(r.handledAt!.getTime() + UNDO_WINDOW_MS).toISOString() : null,

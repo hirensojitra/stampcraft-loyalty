@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { describeRule, offerRule } from "@/lib/stamp-rules";
-import { Star } from "lucide-react";
-import { ApiError, api, formatDuration } from "@/lib/api-client";
+import { KeyRound, Star } from "lucide-react";
+import { api, formatDuration } from "@/lib/api-client";
 import { skinProps } from "@/lib/color";
 import { SKINS } from "@/lib/skins";
-import type { CustomerView, PublicOffer, RealtimeEvent, RequestType, ScratchResult, WinItem } from "@/lib/types";
+import type { CustomerView, RealtimeEvent, ScratchResult, WinItem } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
 import { Button, Notice, Sheet, cx, useMounted, useNow, useToast } from "../ui";
@@ -15,25 +15,12 @@ import { NameForm, VerifyForm } from "./verify-form";
 import { ConfettiBurst, HomeScreenTip, JoinPitch } from "./card-extras";
 import { MenuView, ScratchTab, TabBar, WinCelebration, WinnersTab, shopTabs, type TabId } from "./modules";
 import { categoryIcon } from "@/lib/categories";
+import { CounterPin } from "./counter-pin";
 
 type UntilMap = Record<string, number>;
 
 const toUntil = (cooldowns: Record<string, number>): UntilMap =>
   Object.fromEntries(Object.entries(cooldowns).map(([k, s]) => [k, Date.now() + s * 1000]));
-
-function getCoords(): Promise<{ lat: number; lng: number; accuracy: number }> {
-  return new Promise((resolve, reject) => {
-    if (!("geolocation" in navigator)) {
-      reject(new ApiError(0, "Location unavailable", "LOCATION_REQUIRED"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) }),
-      () => reject(new ApiError(0, "Location denied", "LOCATION_REQUIRED")),
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
-    );
-  });
-}
 
 export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const { t, lang } = useI18n();
@@ -43,8 +30,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
 
   const [view, setView] = useState(initialView);
   const [cooldownUntil, setCooldownUntil] = useState<UntilMap>(() => toUntil(initialView.cooldowns));
-  const [busy, setBusy] = useState<{ offerId: string; locating: boolean } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  /** Bumped after each stamp or correction, so the counter PIN reloads. */
+  const [pinVersion, setPinVersion] = useState(0);
   const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [celebrate, setCelebrate] = useState<WinItem | null>(null);
@@ -97,11 +84,6 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
     }
   }, [applyView, shop.slug]);
 
-  const describe = useCallback(
-    (err: unknown) => (err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic")),
-    [t],
-  );
-
   /** Tells the server the review prompt was shown, or that the customer went to write one. */
   const recordReview = useCallback(
     (event: "asked" | "clicked") => {
@@ -148,6 +130,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       return;
     }
     if (event.type !== "request.updated" || event.shopId !== shop.id) return;
+    setPinVersion((v) => v + 1);
 
     // The counter undid a request (it's back in their queue) or the owner corrected the card.
     if (event.status === "PENDING" || event.status === "REVERSED") {
@@ -229,32 +212,6 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   }, [now, view.pending, refresh]);
 
   // ─── Actions ───────────────────────────────────────────────────────────
-  async function submit(offer: PublicOffer, type: RequestType, rewardId?: string) {
-    setErrors((e) => ({ ...e, [offer.id]: "" }));
-    const needsLocation = Boolean(shop.geofenceMeters && shop.lat != null && shop.lng != null);
-    setBusy({ offerId: offer.id, locating: needsLocation });
-    try {
-      const coords = needsLocation ? await getCoords() : null;
-      setBusy({ offerId: offer.id, locating: false });
-      const res = await api<{ view: CustomerView }>(`/api/public/shops/${shop.slug}/requests`, {
-        body: { offerId: offer.id, type, rewardId: rewardId ?? null, coords },
-      });
-      applyView(res.view);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "UNVERIFIED") {
-        setView((v) => ({ ...v, customer: null, cards: {}, pending: {}, cooldowns: {} }));
-        return;
-      }
-      if (err instanceof ApiError && err.code === "COOLDOWN" && typeof err.data.retryAfter === "number") {
-        const retryAfter = err.data.retryAfter;
-        setCooldownUntil((c) => ({ ...c, [offer.id]: Date.now() + retryAfter * 1000 }));
-      }
-      setErrors((e) => ({ ...e, [offer.id]: describe(err) }));
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function forgetMe() {
     await api("/api/public/session", { method: "DELETE" }).catch(() => undefined);
     setView((v) => ({ ...v, customer: null, cards: {}, pending: {}, cooldowns: {} }));
@@ -338,6 +295,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                 <Notice className={gu}>{t("card.noOffers")}</Notice>
               ) : (
                 <div className="flex flex-col gap-6">
+                  <CounterPin slug={shop.slug} version={pinVersion} />
                   {view.offers.map((offer) => {
                     const card = view.cards[offer.id] ?? null;
                     const pending = view.pending[offer.id];
@@ -349,7 +307,6 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                     // Rounded, not ceiled: "now" and the end time are read a moment apart, and ceiling
                     // that gap made the server and the browser disagree by a second.
                     const cooldownLeft = Math.max(0, Math.round(((cooldownUntil[offer.id] ?? 0) - now) / 1000));
-                    const isBusy = busy?.offerId === offer.id;
                     const pendingLeft = pending ? Math.max(0, Math.ceil((new Date(pending.expiresAt).getTime() - now) / 1000)) : 0;
 
                     return (
@@ -396,11 +353,15 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                             <span className={cx("num", gu)}>{t("card.cooldown", { time: formatDuration(cooldownLeft) })}</span>
                           </Button>
                         ) : (
-                          <Button size="lg" variant="accent" block loading={isBusy} onClick={() => void submit(offer, "STAMP")}>
-                            <span className={gu}>
-                              {isBusy ? (busy?.locating ? t("card.location") : t("card.claiming")) : t("card.claim")}
-                            </span>
-                          </Button>
+                          <p
+                            className={cx(
+                              "flex items-center justify-center gap-2 rounded-xl bg-accent/10 px-4 py-3 text-[15px] font-medium text-accent",
+                              gu,
+                            )}
+                          >
+                            <KeyRound className="size-4" aria-hidden />
+                            {t("pin.ready")}
+                          </p>
                         )}
                         <ul className={cx("mt-3 space-y-0.5 text-center text-sm text-stone", gu)}>
                           {describeRule(t, offerRule(offer, shop.cooldownHours)).map((line) => (
@@ -409,11 +370,6 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                             </li>
                           ))}
                         </ul>
-                        {errors[offer.id] ? (
-                          <Notice tone="error" className={cx("mt-3", gu)}>
-                            {errors[offer.id]}
-                          </Notice>
-                        ) : null}
                       </StampCard>
                     );
                   })}

@@ -28,6 +28,7 @@ export function toPublicShop(shop: ShopWithCategory): PublicShop {
     themeAccent: shop.themeAccent,
     skin: effectiveSkin(shop.customerSkin, shop.allowedSkins),
     geofenceMeters: shop.geofenceMeters,
+    pinBillRequired: shop.pinBillRequired,
     showSocialProof: shop.showSocialProof,
     cooldownHours: shop.cooldownHours,
     category: shop.category ? { name: shop.category.name, nameGu: shop.category.nameGu, icon: shop.category.icon } : null,
