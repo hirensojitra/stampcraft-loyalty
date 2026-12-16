@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { logAction } from "@/lib/billing";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin, setAdminCookie } from "@/lib/auth";
 import { signAdminToken } from "@/lib/jwt";
@@ -28,6 +29,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   // Clear the failed sign-in counter so they can sign in right away.
   await redis.del(`rl:login:phone:${user.phone}`).catch(() => undefined);
 
+  await logAction(admin, "user.password", `Reset the password for ${user.name} (${user.role.toLowerCase().replace("_", " ")})`, user.shopId);
   const res = json({ ok: true, password: generated });
   if (user.id === admin.userId) {
     // Changing your own password ends your other sign-ins, not this one.

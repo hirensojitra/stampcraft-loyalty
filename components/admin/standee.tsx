@@ -243,6 +243,11 @@ export function StandeeGenerator({
 
   const fileBase = `standee-${slug}-${paper}`;
 
+  /** Counts towards the shop's setup checklist. */
+  function markPrinted() {
+    void fetch("/api/merchant/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: "standee" }) }).catch(() => undefined);
+  }
+
   async function downloadPng() {
     if (!canvasRef.current) return;
     setBusy("png");
@@ -250,6 +255,7 @@ export function StandeeGenerator({
       await render();
       const blob = await new Promise<Blob | null>((resolve) => canvasRef.current!.toBlob(resolve, "image/png"));
       if (blob) saveBlob(blob, `${fileBase}.png`);
+      markPrinted();
     } finally {
       setBusy(null);
     }
@@ -270,6 +276,7 @@ export function StandeeGenerator({
       pdf.setTitle(`${name} QR standee`);
       const bytes = await pdf.save();
       saveBlob(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${fileBase}.pdf`);
+      markPrinted();
     } catch {
       toast(t("err.generic"), "error");
     } finally {

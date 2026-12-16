@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
+import { assertCanEdit } from "@/lib/billing";
 import { toPublicShop } from "@/lib/serialize";
 import { hexColor, mediaUrl, openingHoursSchema, socialLinksSchema } from "@/lib/validation";
 import { SKIN_IDS, normalizeAllowedSkins } from "@/lib/skins";
@@ -37,6 +38,7 @@ export const GET = handle(async () => {
 export const PATCH = handle(async (req: Request) => {
   const user = await requireOwner();
   const body = await parseBody(req, schema);
+  await assertCanEdit(user.shopId);
 
   const shop = await prisma.shop.findUniqueOrThrow({ where: { id: user.shopId } });
   const lat = body.lat === undefined ? shop.lat : body.lat;

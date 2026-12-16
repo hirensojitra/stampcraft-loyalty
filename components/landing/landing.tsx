@@ -116,6 +116,7 @@ const COPY = {
       name: "Your name",
       shop: "Shop name",
       city: "City",
+      phone: "Mobile number",
       send: "Send on WhatsApp",
       message: "Hello {contact}, I'm interested in StampCraft for my shop.",
       details: "Name: {name}\nShop: {shop}\nCity: {city}",
@@ -205,6 +206,7 @@ const COPY = {
       name: "તમારું નામ",
       shop: "દુકાનનું નામ",
       city: "શહેર",
+      phone: "મોબાઇલ નંબર",
       send: "WhatsApp પર મોકલો",
       message: "નમસ્તે {contact}, મને મારી દુકાન માટે StampCraft માં રસ છે.",
       details: "નામ: {name}\nદુકાન: {shop}\nશહેર: {city}",
@@ -317,7 +319,7 @@ export function Landing() {
   const c = COPY[lang];
   const gu = lang === "gu" ? "font-gu" : "";
   useReveal();
-  const [form, setForm] = useState({ name: "", shop: "", city: "" });
+  const [form, setForm] = useState({ name: "", shop: "", city: "", phone: "", website: "" });
 
   const hello = fill(c.contact.message, { contact: CONTACT.name });
   const formMessage = [hello, fill(c.contact.details, { name: form.name || "-", shop: form.shop || "-", city: form.city || "-" })].join("\n\n");
@@ -574,24 +576,42 @@ export function Landing() {
             </p>
           </div>
           <form
-            className="ticket grid gap-4 p-6 sm:p-8"
+            className="ticket relative grid gap-4 p-6 sm:p-8"
             onSubmit={(e) => {
               e.preventDefault();
+              // Save the enquiry so it isn't lost if WhatsApp isn't sent; keepalive lets it finish as WhatsApp opens.
+              void fetch("/api/public/leads", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(form),
+                keepalive: true,
+              }).catch(() => undefined);
               window.open(waLink(formMessage), "_blank", "noopener,noreferrer");
             }}
           >
-            {(["name", "shop", "city"] as const).map((k) => (
+            {(["name", "shop", "city", "phone"] as const).map((k) => (
               <label key={k} className="grid gap-1.5 text-sm font-medium">
                 {c.contact[k]}
                 <input
                   value={form[k]}
                   onChange={(e) => setForm({ ...form, [k]: e.target.value })}
                   required={k !== "city"}
-                  maxLength={80}
+                  maxLength={k === "phone" ? 14 : 80}
+                  {...(k === "phone" ? { type: "tel", inputMode: "tel" as const, autoComplete: "tel", pattern: "[+0-9 ]{10,14}" } : {})}
                   className="h-12 rounded-xl border border-line bg-paper px-4 text-[15px] font-normal focus:border-line-strong"
                 />
               </label>
             ))}
+            <input
+              type="text"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden
+              value={form.website}
+              onChange={(e) => setForm({ ...form, website: e.target.value })}
+              className="absolute -left-[9999px] h-px w-px opacity-0"
+            />
             <button type="submit" className="mt-2 inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-approve font-medium text-white hover:brightness-95">
               <MessageCircle className="size-4" aria-hidden />
               {c.contact.send}

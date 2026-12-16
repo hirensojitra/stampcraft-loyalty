@@ -277,7 +277,7 @@ export function People({
       </div>
 
       <div className="mt-6 flex flex-wrap gap-3">
-        <div className="relative min-w-[220px] flex-1">
+        <div className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-stone" aria-hidden />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or number" aria-label="Search people" className="pl-10" />
         </div>
@@ -297,7 +297,31 @@ export function People({
         </select>
       </div>
 
-      <div className="mt-4 overflow-x-auto rounded-[var(--radius-ticket)] border border-line bg-card">
+      <ul className="mt-4 flex flex-col gap-2 md:hidden">
+        {people === null ? <li className="py-10 text-center text-stone">Loading…</li> : null}
+        {people && !visible.length ? <li className="py-10 text-center text-stone">No one matches.</li> : null}
+        {visible.map((p) => (
+          <li key={p.id} className={cx("flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3", !p.isActive && "text-stone")}>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-ink">
+                {p.name}
+                {p.id === currentUserId ? <span className="ml-2 rounded-full bg-black/[0.05] px-2 py-0.5 text-xs font-medium text-stone">You</span> : null}
+              </p>
+              <p className="num truncate text-sm text-stone">
+                {formatPhone(p.phone)} · {ROLE_LABEL[p.role]}
+              </p>
+              <p className="truncate text-sm text-stone">
+                {p.shop?.name ?? "All shops"} · {p.isActive ? lastSignIn(p.lastLoginAt) : "Disabled"}
+              </p>
+            </div>
+            <Button variant="ghost" className="shrink-0 px-3" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}>
+              <Pencil className="size-4" aria-hidden />
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-4 hidden overflow-x-auto rounded-[var(--radius-ticket)] border border-line bg-card md:block">
         <table className="w-full min-w-[760px] border-collapse text-left text-[15px]">
           <thead>
             <tr className="border-b border-line text-sm text-stone">

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
+import { assertCanEdit, shopLimits } from "@/lib/billing";
 import { rewardIssues, updateOfferSchema, welcomeStampsIssue } from "@/lib/offer-input";
 
 export const runtime = "nodejs";
@@ -12,6 +13,23 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
 
   const offer = await prisma.offer.findFirst({ where: { id, shopId: user.shopId }, include: { rewards: true } });
   if (!offer) throw new HttpError(404, "Offer not found", "NOT_FOUND");
+  await assertCanEdit(user.shopId);
+  const limits = await shopLimits(user.shopId);
+  if (body.isActive && !offer.isActive && limits.maxOffers != null) {
+    const live = await prisma.offer.count({ where: { shopId: user.shopId, isActive: true } });
+    if (live >= limits.maxOffers) {
+      throw new HttpError(403, `Your plan allows ${limits.maxOffers} live offer${limits.maxOffers === 1 ? "" : "s"}. Turn one off or upgrade your plan.`, "PLAN_LIMIT");
+    }
+  }
+  if (!limits.rewardImagesAllowed && body.rewards) {
+    const had = new Set(offer.rewards.map((r) => r.imageUrl).filter(Boolean));
+    if (body.rewards.some((r) => r.imageUrl && !had.has(r.imageUrl))) {
+      throw new HttpError(403, "Reward photos are not part of your plan", "PLAN_LIMIT");
+    }
+  }
+  if (!limits.welcomeStampsAllowed && body.welcomeStamps !== undefined && body.welcomeStamps > offer.welcomeStamps) {
+    throw new HttpError(403, "Welcome stamps are not part of your plan", "PLAN_LIMIT");
+  }
 
   const totalStamps = body.totalStamps ?? offer.totalStamps;
   const rewards = body.rewards;

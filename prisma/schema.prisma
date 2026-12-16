@@ -31,6 +31,21 @@ enum RequestStatus {
   REVERSED // approved, then reversed by staff (undo) or the owner (correction)
 }
 
+enum PaymentMethod {
+  UPI
+  CASH
+  BANK
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  DEMO
+  WON
+  LOST
+}
+
 enum WaMessageKind {
   OTP
   REWARD
@@ -45,30 +60,30 @@ enum WaMessageStatus {
 }
 
 model Shop {
-  id             String   @id @default(cuid())
-  slug           String   @unique
-  name           String
-  nameGu         String?
-  tagline        String?
-  logoUrl        String?
-  address        String?
-  lat            Float?
-  lng            Float?
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  name            String
+  nameGu          String?
+  tagline         String?
+  logoUrl         String?
+  address         String?
+  lat             Float?
+  lng             Float?
   /// { mon: { open: "10:00", close: "21:00", closed: false }, ... }
-  openingHours   Json     @default("{}")
+  openingHours    Json     @default("{}")
   /// { googleReview, instagram, facebook, youtube, whatsapp }
-  socialLinks    Json     @default("{}")
-  cooldownHours  Int      @default(12)
-  geofenceMeters Int?
-  themeAccent    String   @default("#C84B31")
+  socialLinks     Json     @default("{}")
+  cooldownHours   Int      @default(12)
+  geofenceMeters  Int?
+  themeAccent     String   @default("#C84B31")
   /// Customer card style chosen by the owner (see lib/skins.ts)
-  customerSkin   String   @default("classic")
+  customerSkin    String   @default("classic")
   /// Styles the super admin has unlocked for this shop; Classic is always included
-  allowedSkins   String[] @default(["classic"])
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
+  allowedSkins    String[] @default(["classic"])
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
   /// Owner switch: show customers how many people earned each reward this month
-  showSocialProof Boolean @default(true)
+  showSocialProof Boolean  @default(true)
 
   /// Set by super admin: may this shop send WhatsApp reward alerts at all?
   waRewardAlertsAllowed Boolean @default(true)
@@ -77,7 +92,22 @@ model Shop {
   /// Set by super admin: reward alerts per calendar month (null = no limit)
   waMonthlyLimit        Int?
 
+  // Plan and billing. A shop with no plan, trial or paid-until date is unmanaged:
+  // no renewal notices and never locked.
+  planId               String?
+  plan                 Plan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  trialEndsAt          DateTime?
+  paidUntil            DateTime?
+  // Limits copied from the plan when it is applied; each can then be changed for this shop.
+  maxStaff             Int?
+  maxOffers            Int?
+  rewardImagesAllowed  Boolean   @default(true)
+  welcomeStampsAllowed Boolean   @default(true)
+  standeePrintedAt     DateTime?
+
   users             User[]
+  payments          Payment[]
+  notes             ShopNote[]
   offers            Offer[]
   rewards           OfferReward[]
   customers         Customer[]
@@ -109,20 +139,20 @@ model User {
 }
 
 model Offer {
-  id          String   @id @default(cuid())
-  shopId      String
-  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  title       String
-  titleGu     String?
-  description String?
-  bannerUrl   String?
-  totalStamps Int
-  stampIcon   String   @default("stamp")
+  id            String   @id @default(cuid())
+  shopId        String
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  title         String
+  titleGu       String?
+  description   String?
+  bannerUrl     String?
+  totalStamps   Int
+  stampIcon     String   @default("stamp")
   /// Stamps a brand-new customer starts with (a head start; always below the first reward)
-  welcomeStamps Int    @default(0)
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
+  welcomeStamps Int      @default(0)
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
 
   rewards  OfferReward[]
   cards    CustomerCard[]
@@ -268,4 +298,112 @@ model WhatsAppMessage {
 
   @@index([shopId, kind, createdAt])
   @@index([createdAt])
+}
+
+model Plan {
+  id             String   @id @default(cuid())
+  name           String
+  priceMonthly   Int // rupees
+  priceYearly    Int? // rupees, for a year paid at once
+  allowedSkins   String[] @default(["classic"])
+  rewardAlerts   Boolean  @default(true)
+  waMonthlyLimit Int?
+  maxStaff       Int?
+  maxOffers      Int?
+  rewardImages   Boolean  @default(true)
+  welcomeStamps  Boolean  @default(true)
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  shops Shop[]
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  receiptNo    Int           @unique @default(autoincrement())
+  shopId       String
+  shop         Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  planName     String?
+  amount       Int // rupees
+  method       PaymentMethod
+  reference    String?
+  paidAt       DateTime
+  periodStart  DateTime
+  periodEnd    DateTime
+  note         String?
+  recordedById String?
+  recordedBy   String?
+  voidedAt     DateTime?
+  voidReason   String?
+  createdAt    DateTime      @default(now())
+
+  @@index([shopId, paidAt])
+  @@index([paidAt])
+}
+
+model ShopNote {
+  id         String    @id @default(cuid())
+  shopId     String
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  body       String
+  followUpAt DateTime?
+  doneAt     DateTime?
+  authorName String
+  createdAt  DateTime  @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([followUpAt])
+}
+
+model Lead {
+  id         String     @id @default(cuid())
+  name       String
+  shopName   String
+  city       String?
+  phone      String?
+  status     LeadStatus @default(NEW)
+  followUpAt DateTime?
+  note       String?
+  source     String     @default("landing")
+  shopId     String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([status, createdAt])
+}
+
+/// Every change a super admin makes, newest first.
+model AdminAction {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actorName String
+  action    String
+  shopId    String?
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([shopId, createdAt])
+}
+
+model Announcement {
+  id        String    @id @default(cuid())
+  title     String
+  body      String?
+  tone      String    @default("info") // info | warn
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+}
+
+model PlatformSettings {
+  id                String   @id @default("default")
+  graceDays         Int      @default(7)
+  renewalNoticeDays Int      @default(7)
+  lockAfterGrace    Boolean  @default(true)
+  waCostOtp         Float    @default(0) // rupees per message
+  waCostReward      Float    @default(0)
+  updatedAt         DateTime @updatedAt
 }

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { logAction } from "@/lib/billing";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { generatePassword } from "@/lib/passwords";
@@ -46,7 +47,7 @@ const createSchema = z.object({
 });
 
 export const POST = handle(async (req: Request) => {
-  await requireSuperAdmin();
+  const admin = await requireSuperAdmin();
   const body = await parseBody(req, createSchema);
   const shopId = body.role === "SUPER_ADMIN" ? null : (body.shopId ?? null);
   if (body.role !== "SUPER_ADMIN") {
@@ -69,5 +70,6 @@ export const POST = handle(async (req: Request) => {
       passwordHash: await bcrypt.hash(body.password || generated!, 12),
     },
   });
+  await logAction(admin, "user.create", `Added ${user.name} as ${user.role.toLowerCase().replace("_", " ")}`, shopId);
   return json({ id: user.id, password: generated }, { status: 201 });
 });

@@ -4,8 +4,9 @@ import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { generatePassword } from "@/lib/passwords";
-import { startOfMonthInTz } from "@/lib/time";
-import { effectiveSkin, normalizeAllowedSkins } from "@/lib/skins";
+import { logAction, planFeatures } from "@/lib/billing";
+import { endOfIndiaDay } from "@/lib/billing-shared";
+import { superShopRows } from "@/lib/super-data";
 import { nameSchema, passwordSchema, phoneSchema, slugSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -13,62 +14,7 @@ export const dynamic = "force-dynamic";
 
 export const GET = handle(async () => {
   await requireSuperAdmin();
-  const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
-
-  const shops = await prisma.shop.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      users: { where: { role: "SHOP_OWNER" }, select: { name: true, phone: true }, take: 1 },
-      _count: { select: { customers: true, offers: true } },
-    },
-  });
-
-  const [stamps30d, redeems, waMonth] = await Promise.all([
-    prisma.stampRequest.groupBy({
-      by: ["shopId"],
-      where: { type: "STAMP", status: "APPROVED", createdAt: { gte: since } },
-      _count: { _all: true },
-    }),
-    prisma.stampRequest.groupBy({
-      by: ["shopId"],
-      where: { type: "REDEEM", status: "APPROVED" },
-      _count: { _all: true },
-    }),
-    prisma.whatsAppMessage.groupBy({
-      by: ["shopId", "kind"],
-      where: { createdAt: { gte: startOfMonthInTz() }, status: { in: ["SENT", "MOCK"] }, shopId: { not: null } },
-      _count: { _all: true },
-    }),
-  ]);
-  const waCount = (shopId: string, kind: "OTP" | "REWARD") =>
-    waMonth.find((r) => r.shopId === shopId && r.kind === kind)?._count._all ?? 0;
-  const stampMap = new Map(stamps30d.map((s) => [s.shopId, s._count._all]));
-  const redeemMap = new Map(redeems.map((s) => [s.shopId, s._count._all]));
-
-  return json({
-    shops: shops.map((s) => ({
-      id: s.id,
-      slug: s.slug,
-      name: s.name,
-      nameGu: s.nameGu,
-      isActive: s.isActive,
-      allowedSkins: normalizeAllowedSkins(s.allowedSkins),
-      customerSkin: effectiveSkin(s.customerSkin, s.allowedSkins),
-      createdAt: s.createdAt.toISOString(),
-      owner: s.users[0] ?? null,
-      customers: s._count.customers,
-      offers: s._count.offers,
-      stamps30d: stampMap.get(s.id) ?? 0,
-      rewardsRedeemed: redeemMap.get(s.id) ?? 0,
-      whatsapp: {
-        rewardAlertsAllowed: s.waRewardAlertsAllowed,
-        rewardAlertsEnabled: s.waRewardAlertsEnabled,
-        monthlyLimit: s.waMonthlyLimit,
-        otpThisMonth: waCount(s.id, "OTP"),
-        rewardThisMonth: waCount(s.id, "REWARD"),
-      },
-    })),
-  });
+  return json({ shops: await superShopRows() });
 });
 
 const createSchema = z.object({
@@ -80,11 +26,18 @@ const createSchema = z.object({
   ownerPhone: phoneSchema,
   /** Empty or missing: a temporary password is generated and returned once. */
   ownerPassword: z.union([passwordSchema, z.literal("")]).optional(),
+  planId: z.string().min(1).max(40).nullable().optional(),
+  /** Free days before the first payment is due. 0 or missing: no trial. */
+  trialDays: z.number().int().min(0).max(120).optional(),
+  /** The enquiry this shop came from, marked as won. */
+  leadId: z.string().min(1).max(40).optional(),
 });
 
 export const POST = handle(async (req: Request) => {
-  await requireSuperAdmin();
+  const admin = await requireSuperAdmin();
   const body = await parseBody(req, createSchema);
+  const plan = body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
+  if (body.planId && !plan) throw new HttpError(404, "Plan not found", "NOT_FOUND");
 
   const [slugTaken, phoneTaken] = await Promise.all([
     prisma.shop.findUnique({ where: { slug: body.slug } }),
@@ -97,6 +50,7 @@ export const POST = handle(async (req: Request) => {
   const passwordHash = await bcrypt.hash(body.ownerPassword || generated!, 12);
   const shop = await prisma.shop.create({
     data: {
+      trialEndsAt: body.trialDays ? endOfIndiaDay(body.trialDays) : null,
       name: body.name,
       nameGu: body.nameGu || null,
       slug: body.slug,
@@ -106,5 +60,15 @@ export const POST = handle(async (req: Request) => {
       },
     },
   });
+  if (plan) await prisma.shop.update({ where: { id: shop.id }, data: planFeatures(plan, shop.customerSkin) });
+  if (body.leadId) {
+    await prisma.lead.updateMany({ where: { id: body.leadId }, data: { status: "WON", shopId: shop.id } });
+  }
+  await logAction(
+    admin,
+    "shop.create",
+    `Created ${shop.name}${plan ? ` on ${plan.name}` : ""}${body.trialDays ? ` with a ${body.trialDays}-day trial` : ""}`,
+    shop.id,
+  );
   return json({ id: shop.id, slug: shop.slug, ownerPassword: generated }, { status: 201 });
 });

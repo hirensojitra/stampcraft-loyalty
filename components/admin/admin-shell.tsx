@@ -21,6 +21,9 @@ import type { DictKey } from "@/lib/i18n";
 import type { RoleName } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { Sheet, cx } from "../ui";
+import type { OwnerAccount } from "@/lib/account";
+import { AccountProvider } from "../account/account-context";
+import { AccountNotices } from "../account/account-notices";
 
 interface NavItem {
   href: string;
@@ -64,8 +67,10 @@ function ShopMark({ shop, size = "md" }: { shop: { name: string; logoUrl: string
 export function AdminShell({
   user,
   shop,
+  account = null,
   children,
 }: {
+  account?: OwnerAccount | null;
   user: { name: string; role: RoleName };
   shop: { name: string; nameGu: string | null; slug: string; themeAccent: string; logoUrl: string | null };
   children: React.ReactNode;
@@ -200,7 +205,10 @@ export function AdminShell({
             hasBottomBar ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-10",
           )}
         >
-          {children}
+          <AccountProvider value={account}>
+            <AccountNotices shopName={shop.name} />
+            {children}
+          </AccountProvider>
         </main>
       </div>
 

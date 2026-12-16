@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { logAction } from "@/lib/billing";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { sessionCutoff } from "@/lib/passwords";
@@ -70,5 +71,13 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
     // Old phone's failed sign-in counter no longer applies.
     await redis.del(`rl:login:phone:${user.phone}`).catch(() => undefined);
   }
+  const changes = [
+    role !== user.role ? `role ${user.role.toLowerCase()} → ${role.toLowerCase()}` : "",
+    isActive !== user.isActive ? (isActive ? "enabled" : "disabled") : "",
+    shopId !== user.shopId ? "moved shop" : "",
+    body.phone && body.phone !== user.phone ? "changed number" : "",
+    body.name && body.name !== user.name ? "renamed" : "",
+  ].filter(Boolean);
+  if (changes.length) await logAction(admin, "user.edit", `${body.name ?? user.name}: ${changes.join(", ")}`, shopId ?? user.shopId);
   return json({ ok: true });
 });

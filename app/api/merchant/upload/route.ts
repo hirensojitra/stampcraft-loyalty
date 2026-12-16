@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { HttpError, handle, json } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
+import { assertCanEdit } from "@/lib/billing";
 import { uploadRoot } from "@/lib/uploads";
 import { IMAGE_KINDS, isImageKind } from "@/lib/image-kinds";
 
@@ -26,6 +27,7 @@ const cropSchema = z.object({
  */
 export const POST = handle(async (req: Request) => {
   const user = await requireOwner();
+  await assertCanEdit(user.shopId);
   const form = await req.formData().catch(() => null);
   if (!form) throw new HttpError(400, "Expected a file upload", "VALIDATION");
 

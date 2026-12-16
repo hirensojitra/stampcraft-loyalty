@@ -8,6 +8,7 @@ import { accentStyle } from "@/lib/color";
 import { STAMP_ICONS } from "@/lib/validation";
 import type { PublicOffer } from "@/lib/types";
 import { useCroppedUpload } from "./image-crop";
+import { useAccount } from "../account/account-context";
 import { useI18n } from "../i18n-provider";
 import { StampCard, offerTitle } from "../stamp-card";
 import { StampIcon } from "../stamp-icon";
@@ -86,6 +87,9 @@ function toDraft(o: OfferRow): Draft {
 
 export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
   const { t, lang } = useI18n();
+  const account = useAccount();
+  const photosAllowed = account?.limits.rewardImages ?? true;
+  const welcomeAllowed = account?.limits.welcomeStamps ?? true;
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
 
@@ -346,10 +350,11 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                   />
                 )}
               </Field>
-              <Field label={t("offers.fieldWelcome")} hint={t("offers.fieldWelcomeHint")}>
+              <Field label={t("offers.fieldWelcome")} hint={welcomeAllowed ? t("offers.fieldWelcomeHint") : t("offers.planNoWelcome")}>
                 {(id) => (
                   <Input
                     id={id}
+                    disabled={!welcomeAllowed && draft.welcomeStamps === 0}
                     type="number"
                     min={0}
                     max={Math.max(0, Math.min(5, Math.min(...draft.rewards.map((r) => r.stampsRequired)) - 1))}
@@ -428,6 +433,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
 
             <fieldset className="flex flex-col gap-3">
               <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("offers.rewards")}</legend>
+              {photosAllowed ? null : <p className={cx("-mt-1 text-sm text-stone", gu)}>{t("offers.planNoPhotos")}</p>}
               {draft.rewards.map((r) => (
                 <div
                   key={r.key}
@@ -439,10 +445,11 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                       <button
                         type="button"
                         onClick={() => pickRewardImage(r.key)}
+                        disabled={!photosAllowed && !r.imageUrl}
                         aria-label={r.imageUrl ? t("offers.rewardImageChange") : t("offers.rewardImageAdd")}
                         className={cx(
                           "group relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border transition-colors",
-                          r.imageUrl ? "border-line" : "border-dashed border-line-strong bg-paper text-stone hover:border-ink hover:text-ink",
+                          r.imageUrl ? "border-line" : "border-dashed border-line-strong bg-paper text-stone hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line-strong disabled:hover:text-stone",
                         )}
                       >
                         {r.imageUrl ? (

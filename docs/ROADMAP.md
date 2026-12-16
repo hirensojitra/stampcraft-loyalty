@@ -60,7 +60,7 @@ Goal: more customers join in fewer taps, and more of them finish their cards.
 
 Goal: know who pays, who is due and how each shop is doing.
 
-### B1. Plans and payments ☐
+### B1. Plans and payments ☑
 
 - **Plans:** name, monthly and yearly price, and what each includes:
   - card styles
@@ -78,7 +78,7 @@ Goal: know who pays, who is due and how each shop is doing.
   - Grace period after the date.
   - Customers' cards keep working whatever the payment state.
 
-### B2. Overview home page ☐
+### B2. Overview home page ☑
 
 - **Headline figures:**
   - shops: active, paying and on trial
@@ -92,22 +92,27 @@ Goal: know who pays, who is due and how each shop is doing.
   - payment overdue
   - WhatsApp limit nearly used
 
-### B3. Shop detail page ☐
+### B3. Shop detail page ☑
 
 - Plan and payment history, usage trend, setup checklist, owner and staff.
 - Private notes with follow-up dates.
 - Quick actions: open the customer page, reset the owner's password, pause the shop.
 
-### Decisions needed before Phase 2
+### Decisions still open
 
-- Plan names, prices, and what each plan includes.
-- How long the grace period is, and what happens after it. Suggestion: the owner's dashboard becomes view-only while customers' cards keep working.
+Built with defaults you can change in the app, nothing is made up:
+
+- **Plans:** none exist yet. Create them in Super admin → Plans with your own names, prices and features.
+- **Grace period:** 7 days, with a renewal reminder 7 days before the paid date (Settings and notices).
+- **After the grace period:** owners can't change offers, card style, profile, uploads or staff until they renew. The counter, undo and customers' cards keep working. This lock can be turned off.
+- **Existing shops:** a shop with no trial or paid-until date gets no reminders and is never locked, so live shops are unaffected until you set a plan for them.
+- **WhatsApp prices:** ₹0 until you enter Meta's per-message prices in Settings.
 
 ---
 
 ## Phase 3: Growth and housekeeping
 
-### B4. Onboarding ☐
+### B4. Onboarding ☑
 
 - **Create-shop wizard:** shop and owner → plan or trial → share the owner's login.
 - **Setup checklist on each shop:**
@@ -118,17 +123,17 @@ Goal: know who pays, who is due and how each shop is doing.
   - first stamp
   - first reward
 
-### B5. Leads ☐
+### B5. Leads ☑
 
 - Short enquiry form on the landing page (name, shop, city, phone) that saves the lead and still opens WhatsApp.
 - Track each lead: new → contacted → demo → won or lost, with a follow-up date.
 
-### B6. Shop health and WhatsApp cost ☐
+### B6. Shop health and WhatsApp cost ☑
 
 - **Shop health:** last activity, stamp trend and an "at risk" flag for each shop.
 - **WhatsApp cost:** cost per message setting, with each shop's monthly WhatsApp cost shown.
 
-### B7. Housekeeping ☐
+### B7. Housekeeping ☑
 
 - **Action log:** a record of every super admin action (plan changes, payments, password resets).
 - **Announcements:** short notices that appear on owners' dashboards.

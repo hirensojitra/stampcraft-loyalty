@@ -12,6 +12,7 @@ import type { OwnerWhatsAppView } from "@/lib/whatsapp-owner";
 import { Button, Field, Input, Notice, Switch, Textarea, cx, useToast } from "../ui";
 import { AccentPicker } from "./accent-picker";
 import { StandeeGenerator } from "./standee";
+import { BillingSection } from "../account/billing-section";
 
 function parseCoord(value: string): number | null {
   if (!value.trim()) return null;
@@ -21,10 +22,10 @@ function parseCoord(value: string): number | null {
 
 const DEFAULT_DAY: DayHours = { open: "10:00", close: "21:00", closed: false };
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   const { lang } = useI18n();
   return (
-    <section className="grid grid-cols-1 gap-5 border-t border-line py-8 first:border-t-0 first:pt-0 md:grid-cols-[220px_minmax(0,1fr)]">
+    <section id={id} className="scroll-mt-24 grid grid-cols-1 gap-5 border-t border-line py-8 first:border-t-0 first:pt-0 md:grid-cols-[220px_minmax(0,1fr)]">
       <h2 className={cx("text-base font-semibold", lang === "gu" && "font-gu")}>{title}</h2>
       <div className="flex flex-col gap-5">{children}</div>
     </section>
@@ -398,7 +399,10 @@ export function ProfileForm({
       </div>
 
       <div className="mt-10">
-        <Section title={t("profile.standee")}>
+        <Section title={t("billing.title")}>
+          <BillingSection />
+        </Section>
+        <Section title={t("profile.standee")} id="standee">
           <StandeeGenerator
             slug={shop.slug}
             appUrl={appUrl}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { logAction } from "@/lib/billing";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { seal } from "@/lib/secret-box";
@@ -87,5 +88,10 @@ export const PUT = handle(async (req: Request) => {
   };
   await prisma.whatsAppSettings.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
   invalidateWaConfig();
+  await logAction(
+    user,
+    "whatsapp.settings",
+    `Saved WhatsApp settings (${body.mockMode ? "test mode" : "live sending"}${tokenData?.accessTokenEnc && body.accessToken ? ", new access token" : ""})`,
+  );
   return json({ settings: await whatsappSettingsView() });
 });

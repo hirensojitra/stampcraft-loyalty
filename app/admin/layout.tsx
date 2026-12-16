@@ -9,6 +9,7 @@ import { ToastProvider } from "@/components/ui";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AccessBlocked } from "@/components/admin/access-blocked";
+import { ownerAccount } from "@/lib/account";
 
 export const metadata: Metadata = { title: "Counter | StampCraft", manifest: "/merchant.webmanifest" };
 export const dynamic = "force-dynamic";
@@ -24,8 +25,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       where: { id: user.shopId },
       select: { name: true, nameGu: true, slug: true, themeAccent: true, logoUrl: true },
     });
+    const account = user.role === "SHOP_OWNER" ? await ownerAccount(user.shopId) : null;
     content = (
-      <AdminShell user={{ name: user.name, role: user.role }} shop={shop}>
+      <AdminShell user={{ name: user.name, role: user.role }} shop={shop} account={account}>
         {children}
       </AdminShell>
     );
