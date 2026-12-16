@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MessageCircle } from "lucide-react";
+import { ArrowRight, MessageCircle } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatPhone, normalizeIndianPhone } from "@/lib/phone";
 import type { CustomerView } from "@/lib/types";
@@ -11,7 +11,6 @@ import { Button, Field, Input, Notice, cx } from "../ui";
 export function VerifyForm({ slug, onVerified }: { slug: string; onVerified: (view: CustomerView) => void }) {
   const { t, lang } = useI18n();
   const [step, setStep] = useState<"details" | "otp">("details");
-  const [name, setName] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +51,7 @@ export function VerifyForm({ slug, onVerified }: { slug: string; onVerified: (vi
     setBusy(true);
     setError(null);
     try {
-      const res = await api<{ resendIn: number }>("/api/public/otp/send", { body: { slug, name, phone, lang } });
+      const res = await api<{ resendIn: number }>("/api/public/otp/send", { body: { slug, phone, lang } });
       setResendAt(Date.now() + res.resendIn * 1000);
       setNow(Date.now());
       setOtp("");
@@ -76,7 +75,7 @@ export function VerifyForm({ slug, onVerified }: { slug: string; onVerified: (vi
     setBusy(true);
     setError(null);
     try {
-      const view = await api<CustomerView>("/api/public/otp/verify", { body: { slug, name, phone, otp: code } });
+      const view = await api<CustomerView>("/api/public/otp/verify", { body: { slug, phone, otp: code } });
       onVerified(view);
     } catch (err) {
       setError(describe(err));
@@ -170,21 +169,6 @@ export function VerifyForm({ slug, onVerified }: { slug: string; onVerified: (vi
         <p className={cx("mt-1.5 text-[15px] leading-relaxed text-stone", gu)}>{t("verify.subtitle")}</p>
       </div>
 
-      <Field label={t("verify.name")}>
-        {(id) => (
-          <Input
-            id={id}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="name"
-            placeholder={t("verify.namePlaceholder")}
-            required
-            minLength={2}
-            maxLength={60}
-          />
-        )}
-      </Field>
-
       <Field label={t("verify.phone")}>
         {(id) => (
           <div className="flex h-12 items-stretch overflow-hidden rounded-xl border border-line bg-card focus-within:border-ink">
@@ -205,12 +189,72 @@ export function VerifyForm({ slug, onVerified }: { slug: string; onVerified: (vi
 
       {error ? <Notice tone="error">{error}</Notice> : null}
 
-      <Button type="submit" size="lg" variant="accent" block loading={busy} disabled={name.trim().length < 2 || !phone}>
+      <Button type="submit" size="lg" variant="accent" block loading={busy} disabled={!phone}>
         <MessageCircle className="size-5" aria-hidden />
         <span className={gu}>{busy ? t("verify.sending") : t("verify.send")}</span>
       </Button>
 
       <p className={cx("text-center text-sm text-stone", gu)}>{t("verify.privacy")}</p>
+    </form>
+  );
+}
+
+/** Shown once, after the code is verified, to a customer this shop has not met before. */
+export function NameForm({ slug, onSaved }: { slug: string; onSaved: (view: CustomerView) => void }) {
+  const { t, lang } = useI18n();
+  const gu = lang === "gu" ? "font-gu" : "";
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => ref.current?.focus(), []);
+
+  async function save() {
+    if (name.trim().length < 2) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api<CustomerView>(`/api/public/shops/${slug}/profile`, { body: { name: name.trim() } }));
+    } catch (err) {
+      setError(err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <div>
+        <h2 className={cx("text-xl font-semibold", gu)}>{t("verify.nameTitle")}</h2>
+        <p className={cx("mt-1.5 text-[15px] leading-relaxed text-stone", gu)}>{t("verify.nameSubtitle")}</p>
+      </div>
+      <Field label={t("verify.name")}>
+        {(id) => (
+          <Input
+            ref={ref}
+            id={id}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoComplete="name"
+            placeholder={t("verify.namePlaceholder")}
+            required
+            minLength={2}
+            maxLength={60}
+          />
+        )}
+      </Field>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <Button type="submit" size="lg" variant="accent" block loading={busy} disabled={name.trim().length < 2}>
+        <span className={gu}>{t("verify.nameContinue")}</span>
+        <ArrowRight className="size-5" aria-hidden />
+      </Button>
     </form>
   );
 }

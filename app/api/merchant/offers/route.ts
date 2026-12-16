@@ -22,6 +22,7 @@ export const GET = handle(async () => {
       bannerUrl: o.bannerUrl,
       totalStamps: o.totalStamps,
       stampIcon: o.stampIcon,
+      welcomeStamps: o.welcomeStamps,
       isActive: o.isActive,
       sortOrder: o.sortOrder,
       cardCount: o._count.cards,
@@ -30,6 +31,7 @@ export const GET = handle(async () => {
         stampsRequired: r.stampsRequired,
         rewardTitle: r.rewardTitle,
         rewardNote: r.rewardNote,
+        imageUrl: r.imageUrl,
       })),
     })),
   });
@@ -47,6 +49,7 @@ export const POST = handle(async (req: Request) => {
       bannerUrl: body.bannerUrl || null,
       totalStamps: body.totalStamps,
       stampIcon: body.stampIcon,
+      welcomeStamps: body.welcomeStamps ?? 0,
       isActive: body.isActive,
       sortOrder: body.sortOrder,
       rewards: {
@@ -55,6 +58,7 @@ export const POST = handle(async (req: Request) => {
           stampsRequired: r.stampsRequired,
           rewardTitle: r.rewardTitle,
           rewardNote: r.rewardNote || null,
+          imageUrl: r.imageUrl || null,
         })),
       },
     },

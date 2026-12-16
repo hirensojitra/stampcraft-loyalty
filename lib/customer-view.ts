@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { createCustomer } from "./new-customer";
 import { HttpError } from "./http";
 import { cooldownRemaining, expireStale } from "./stamps";
 import { toCardState, toPublicOffer, toPublicShop } from "./serialize";
@@ -17,13 +18,38 @@ export async function findActiveShop(slug: string) {
   return shop;
 }
 
-/** Ensures a Customer row exists for this shop once the phone is WhatsApp-verified. */
-export async function upsertVerifiedCustomer(shopId: string, session: CustomerClaims, verifiedNow = false) {
-  return prisma.customer.upsert({
-    where: { shopId_phone: { shopId, phone: session.phone } },
-    create: { shopId, phone: session.phone, name: session.name || "Customer", waVerifiedAt: new Date() },
-    update: verifiedNow ? { name: session.name || undefined, waVerifiedAt: new Date() } : {},
+/**
+ * Ensures a Customer row exists for this shop once the phone is WhatsApp-verified.
+ * A new customer needs a name first: without one this throws NAME_REQUIRED.
+ */
+export async function upsertVerifiedCustomer(shopId: string, session: CustomerClaims) {
+  const existing = await prisma.customer.findUnique({ where: { shopId_phone: { shopId, phone: session.phone } } });
+  if (existing) return existing;
+  const name = session.name.trim();
+  if (name.length < 2) throw new HttpError(409, "Please tell us your name first", "NAME_REQUIRED");
+  return createCustomer(shopId, { name, phone: session.phone, waVerified: true });
+}
+
+/** Below this, "2 people got this" reads as weak rather than persuasive, so it is not shown. */
+const SOCIAL_PROOF_MIN = 3;
+
+/** Customers who received each reward in the last 30 days, from approved redemptions. */
+async function rewardSocialProof(shopId: string): Promise<Record<string, number>> {
+  const rows = await prisma.stampRequest.groupBy({
+    by: ["rewardId"],
+    where: {
+      shopId,
+      type: "REDEEM",
+      status: "APPROVED",
+      reversedAt: null,
+      rewardId: { not: null },
+      handledAt: { gte: new Date(Date.now() - 30 * 24 * 3600 * 1000) },
+    },
+    _count: { _all: true },
   });
+  const out: Record<string, number> = {};
+  for (const r of rows) if (r.rewardId && r._count._all >= SOCIAL_PROOF_MIN) out[r.rewardId] = r._count._all;
+  return out;
 }
 
 export async function buildCustomerView(slug: string, session: CustomerClaims | null): Promise<CustomerView> {
@@ -43,6 +69,8 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     cooldowns: {},
     devMock: await showDevMockBanner(),
     askReview: false,
+    needsName: false,
+    socialProof: shop.showSocialProof ? await rewardSocialProof(shop.id) : {},
   };
 
   if (!session) return view;
@@ -59,6 +87,9 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     totalVisits: customer?.totalVisits ?? 0,
   };
   if (!customer) {
+    // First visit to this shop: ask for a name before showing the card, unless the
+    // signed-in session already carries one.
+    view.needsName = session.name.trim().length < 2;
     view.askReview = hasReviewLink;
     return view;
   }

@@ -2,11 +2,12 @@
 
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
-import { ApiError, api, uploadImage } from "@/lib/api-client";
+import { Gift, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ApiError, api } from "@/lib/api-client";
 import { accentStyle } from "@/lib/color";
 import { STAMP_ICONS } from "@/lib/validation";
 import type { PublicOffer } from "@/lib/types";
+import { useCroppedUpload } from "./image-crop";
 import { useI18n } from "../i18n-provider";
 import { StampCard, offerTitle } from "../stamp-card";
 import { StampIcon } from "../stamp-icon";
@@ -25,6 +26,7 @@ interface RewardDraft {
   stampsRequired: number;
   rewardTitle: string;
   rewardNote: string;
+  imageUrl: string;
 }
 
 interface Draft {
@@ -35,6 +37,7 @@ interface Draft {
   bannerUrl: string;
   totalStamps: number;
   stampIcon: string;
+  welcomeStamps: number;
   isActive: boolean;
   sortOrder: number;
   rewards: RewardDraft[];
@@ -51,9 +54,10 @@ function emptyDraft(sortOrder: number): Draft {
     bannerUrl: "",
     totalStamps: 6,
     stampIcon: "stamp",
+    welcomeStamps: 0,
     isActive: true,
     sortOrder,
-    rewards: [{ key: newKey(), stampsRequired: 6, rewardTitle: "", rewardNote: "" }],
+    rewards: [{ key: newKey(), stampsRequired: 6, rewardTitle: "", rewardNote: "", imageUrl: "" }],
   };
 }
 
@@ -66,6 +70,7 @@ function toDraft(o: OfferRow): Draft {
     bannerUrl: o.bannerUrl ?? "",
     totalStamps: o.totalStamps,
     stampIcon: o.stampIcon,
+    welcomeStamps: o.welcomeStamps,
     isActive: o.isActive,
     sortOrder: o.sortOrder,
     rewards: o.rewards.map((r) => ({
@@ -74,6 +79,7 @@ function toDraft(o: OfferRow): Draft {
       stampsRequired: r.stampsRequired,
       rewardTitle: r.rewardTitle,
       rewardNote: r.rewardNote ?? "",
+      imageUrl: r.imageUrl ?? "",
     })),
   };
 }
@@ -89,6 +95,11 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
   const [savedAccent, setSavedAccent] = useState(initialAccent);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const bannerCrop = useCroppedUpload("banner");
+  const rewardCrop = useCroppedUpload("reward");
+  const rewardFileRef = useRef<HTMLInputElement>(null);
+  const rewardTarget = useRef<string | null>(null);
+  const [rewardUploading, setRewardUploading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -129,12 +140,34 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
     }
   }
 
+  function pickRewardImage(key: string) {
+    rewardTarget.current = key;
+    rewardFileRef.current?.click();
+  }
+
+  async function onRewardImage(file: File | undefined) {
+    const key = rewardTarget.current;
+    if (rewardFileRef.current) rewardFileRef.current.value = "";
+    if (!file || !key) return;
+    setRewardUploading(key);
+    setError(null);
+    try {
+      const url = await rewardCrop.start(file);
+      if (url) patchReward(key, { imageUrl: url });
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setRewardUploading(null);
+    }
+  }
+
   async function onBanner(file: File | undefined) {
     if (!file) return;
     setUploading(true);
     setError(null);
     try {
-      patch({ bannerUrl: await uploadImage(file, "banner") });
+      const url = await bannerCrop.start(file);
+      if (url) patch({ bannerUrl: url });
     } catch (err) {
       setError(describe(err));
     } finally {
@@ -154,6 +187,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
       bannerUrl: draft.bannerUrl || null,
       totalStamps: draft.totalStamps,
       stampIcon: draft.stampIcon,
+      welcomeStamps: draft.welcomeStamps,
       isActive: draft.isActive,
       sortOrder: draft.sortOrder,
       rewards: [...draft.rewards]
@@ -163,6 +197,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
           stampsRequired: r.stampsRequired,
           rewardTitle: r.rewardTitle.trim(),
           rewardNote: r.rewardNote.trim() || null,
+          imageUrl: r.imageUrl || null,
         })),
     };
     try {
@@ -191,6 +226,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
         bannerUrl: draft.bannerUrl || null,
         totalStamps: draft.totalStamps,
         stampIcon: draft.stampIcon,
+        welcomeStamps: draft.welcomeStamps,
         rewards: [...draft.rewards]
           .sort((a, b) => a.stampsRequired - b.stampsRequired)
           .map((r) => ({
@@ -198,6 +234,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
             stampsRequired: r.stampsRequired,
             rewardTitle: r.rewardTitle || t("offers.rewardTitle"),
             rewardNote: r.rewardNote || null,
+            imageUrl: r.imageUrl || null,
           })),
       }
     : null;
@@ -205,6 +242,17 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
 
   return (
     <div style={accentStyle(accent)}>
+      {bannerCrop.element}
+      {rewardCrop.element}
+      <input
+        ref={rewardFileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => void onRewardImage(e.target.files?.[0])}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("offers.title")}</h1>
         {!draft ? (
@@ -298,6 +346,19 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                   />
                 )}
               </Field>
+              <Field label={t("offers.fieldWelcome")} hint={t("offers.fieldWelcomeHint")}>
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    min={0}
+                    max={Math.max(0, Math.min(5, Math.min(...draft.rewards.map((r) => r.stampsRequired)) - 1))}
+                    value={draft.welcomeStamps}
+                    onChange={(e) => patch({ welcomeStamps: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })}
+                    className="num"
+                  />
+                )}
+              </Field>
               <Field label={t("offers.fieldOrder")}>
                 {(id) => (
                   <Input
@@ -368,7 +429,46 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
             <fieldset className="flex flex-col gap-3">
               <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("offers.rewards")}</legend>
               {draft.rewards.map((r) => (
-                <div key={r.key} className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-card p-4 sm:grid-cols-[110px_minmax(0,1fr)_auto]">
+                <div
+                  key={r.key}
+                  className="grid grid-cols-[88px_minmax(0,1fr)_auto] gap-x-3 gap-y-3 rounded-xl border border-line bg-card p-4 sm:grid-cols-[96px_110px_minmax(0,1fr)_auto]"
+                >
+                  <div className="row-span-2 sm:row-span-1">
+                    <p className={cx("mb-1.5 text-sm font-medium", gu)}>{t("offers.rewardImage")}</p>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => pickRewardImage(r.key)}
+                        aria-label={r.imageUrl ? t("offers.rewardImageChange") : t("offers.rewardImageAdd")}
+                        className={cx(
+                          "group relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border transition-colors",
+                          r.imageUrl ? "border-line" : "border-dashed border-line-strong bg-paper text-stone hover:border-ink hover:text-ink",
+                        )}
+                      >
+                        {r.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={r.imageUrl} alt="" className="size-full object-cover" />
+                        ) : rewardUploading === r.key ? (
+                          <span className="size-5 animate-spin rounded-full border-2 border-line-strong border-t-ink" aria-hidden />
+                        ) : (
+                          <span className="flex flex-col items-center gap-1 text-xs font-medium">
+                            <ImagePlus className="size-5" aria-hidden />
+                            <span className={gu}>{t("offers.rewardImageShort")}</span>
+                          </span>
+                        )}
+                      </button>
+                      {r.imageUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => patchReward(r.key, { imageUrl: "" })}
+                          aria-label={t("offers.rewardImageRemove")}
+                          className="absolute -right-2 -top-2 inline-flex size-7 items-center justify-center rounded-full border border-line bg-card text-stone shadow-sm hover:text-ink"
+                        >
+                          <X className="size-3.5" aria-hidden />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
                   <Field label={t("offers.rewardAt")}>
                     {(id) => (
                       <Input
@@ -384,7 +484,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                       />
                     )}
                   </Field>
-                  <div className="flex flex-col gap-3">
+                  <div className="col-span-2 flex flex-col gap-3 sm:col-span-1">
                     <Field label={t("offers.rewardTitle")}>
                       {(id) => (
                         <Input id={id} value={r.rewardTitle} onChange={(e) => patchReward(r.key, { rewardTitle: e.target.value })} required maxLength={120} />
@@ -396,7 +496,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                       )}
                     </Field>
                   </div>
-                  <div className="flex items-start sm:pt-7">
+                  <div className="col-start-3 row-start-1 flex items-start pt-7 sm:col-start-auto sm:row-start-auto">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -423,6 +523,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
                         stampsRequired: Math.max(1, Math.min(draft.totalStamps, Math.ceil(draft.totalStamps / 2))),
                         rewardTitle: "",
                         rewardNote: "",
+                        imageUrl: "",
                       },
                     ],
                   })

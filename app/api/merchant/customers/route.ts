@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createCustomer } from "@/lib/new-customer";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
@@ -54,6 +55,6 @@ export const POST = handle(async (req: Request) => {
   const { name, phone } = await parseBody(req, createSchema);
   const existing = await prisma.customer.findUnique({ where: { shopId_phone: { shopId: user.shopId, phone } } });
   if (existing) throw new HttpError(409, "A customer with this number already exists", "EXISTS");
-  const customer = await prisma.customer.create({ data: { shopId: user.shopId, name, phone } });
+  const customer = await createCustomer(user.shopId, { name, phone, waVerified: false });
   return json({ id: customer.id }, { status: 201 });
 });

@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { Crosshair, ImagePlus, MessageCircle } from "lucide-react";
-import { ApiError, api, uploadImage } from "@/lib/api-client";
+import { ApiError, api } from "@/lib/api-client";
 import { accentStyle } from "@/lib/color";
 import type { DictKey } from "@/lib/i18n";
 import { WEEK_DAYS, type DayHours, type OpeningHours, type PublicShop, type SocialLinks } from "@/lib/types";
+import { useCroppedUpload } from "./image-crop";
 import { useI18n } from "../i18n-provider";
 import type { OwnerWhatsAppView } from "@/lib/whatsapp-owner";
 import { Button, Field, Input, Notice, Switch, Textarea, cx, useToast } from "../ui";
@@ -62,10 +63,26 @@ export function ProfileForm({
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const logoCrop = useCroppedUpload("logo");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wa, setWa] = useState(initialWhatsApp);
   const [waSaving, setWaSaving] = useState(false);
+
+  const [proofSaving, setProofSaving] = useState(false);
+  async function toggleSocialProof(showSocialProof: boolean) {
+    setProofSaving(true);
+    patch({ showSocialProof });
+    try {
+      await api("/api/merchant/shop", { method: "PATCH", body: { showSocialProof } });
+      toast(t("common.saved"), "success");
+    } catch (err) {
+      patch({ showSocialProof: !showSocialProof });
+      toast(describe(err), "error");
+    } finally {
+      setProofSaving(false);
+    }
+  }
 
   async function toggleRewardAlerts(rewardAlertsEnabled: boolean) {
     setWaSaving(true);
@@ -111,7 +128,8 @@ export function ProfileForm({
     setUploading(true);
     setError(null);
     try {
-      patch({ logoUrl: await uploadImage(file, "logo") });
+      const url = await logoCrop.start(file);
+      if (url) patch({ logoUrl: url });
     } catch (err) {
       setError(describe(err));
     } finally {
@@ -161,6 +179,7 @@ export function ProfileForm({
 
   return (
     <div style={accentStyle(shop.themeAccent)}>
+      {logoCrop.element}
       <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("profile.title")}</h1>
 
       <form onSubmit={save} className="mt-8">
@@ -358,6 +377,23 @@ export function ProfileForm({
               <Switch checked={wa.enabled} onChange={(v) => void toggleRewardAlerts(v)} label={t("profile.waAlerts")} disabled={waSaving} />
             </div>
           )}
+        </Section>
+      </div>
+
+      <div className="mt-10">
+        <Section title={t("profile.customerCard")}>
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-card px-4 py-3">
+            <div>
+              <p className={cx("text-[15px] font-medium", gu)}>{t("profile.socialProof")}</p>
+              <p className={cx("mt-0.5 text-sm text-stone", gu)}>{t("profile.socialProofHint")}</p>
+            </div>
+            <Switch
+              checked={shop.showSocialProof}
+              onChange={(v) => void toggleSocialProof(v)}
+              label={t("profile.socialProof")}
+              disabled={proofSaving}
+            />
+          </div>
         </Section>
       </div>
 

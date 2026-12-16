@@ -24,6 +24,7 @@ const schema = z
     geofenceMeters: z.number().int().min(25, "Use at least 25 m").max(5000).nullable(),
     themeAccent: hexColor,
     customerSkin: z.enum(SKIN_IDS),
+    showSocialProof: z.boolean(),
   })
   .partial();
 
@@ -64,6 +65,7 @@ export const PATCH = handle(async (req: Request) => {
       geofenceMeters: body.geofenceMeters,
       themeAccent: body.themeAccent,
       customerSkin: body.customerSkin,
+      showSocialProof: body.showSocialProof,
     },
   });
   return json({ shop: toPublicShop(updated) });

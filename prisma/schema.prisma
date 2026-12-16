@@ -67,6 +67,8 @@ model Shop {
   allowedSkins   String[] @default(["classic"])
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
+  /// Owner switch: show customers how many people earned each reward this month
+  showSocialProof Boolean @default(true)
 
   /// Set by super admin: may this shop send WhatsApp reward alerts at all?
   waRewardAlertsAllowed Boolean @default(true)
@@ -116,6 +118,8 @@ model Offer {
   bannerUrl   String?
   totalStamps Int
   stampIcon   String   @default("stamp")
+  /// Stamps a brand-new customer starts with (a head start; always below the first reward)
+  welcomeStamps Int    @default(0)
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
@@ -136,6 +140,8 @@ model OfferReward {
   stampsRequired Int
   rewardTitle    String
   rewardNote     String?
+  /// Square photo of the reward (800 x 800), shown on the customer's card
+  imageUrl       String?
 
   requests StampRequest[]
 

@@ -26,6 +26,7 @@ export function toPublicShop(shop: Shop): PublicShop {
     themeAccent: shop.themeAccent,
     skin: effectiveSkin(shop.customerSkin, shop.allowedSkins),
     geofenceMeters: shop.geofenceMeters,
+    showSocialProof: shop.showSocialProof,
     cooldownHours: shop.cooldownHours,
   };
 }
@@ -39,9 +40,16 @@ export function toPublicOffer(offer: Offer & { rewards: OfferReward[] }): Public
     bannerUrl: offer.bannerUrl,
     totalStamps: offer.totalStamps,
     stampIcon: offer.stampIcon,
+    welcomeStamps: offer.welcomeStamps,
     rewards: [...offer.rewards]
       .sort((a, b) => a.stampsRequired - b.stampsRequired)
-      .map((r) => ({ id: r.id, stampsRequired: r.stampsRequired, rewardTitle: r.rewardTitle, rewardNote: r.rewardNote })),
+      .map((r) => ({
+        id: r.id,
+        stampsRequired: r.stampsRequired,
+        rewardTitle: r.rewardTitle,
+        rewardNote: r.rewardNote,
+        imageUrl: r.imageUrl,
+      })),
   };
 }
 

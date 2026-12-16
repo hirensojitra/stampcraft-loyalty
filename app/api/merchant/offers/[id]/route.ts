@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
-import { rewardIssues, updateOfferSchema } from "@/lib/offer-input";
+import { rewardIssues, updateOfferSchema, welcomeStampsIssue } from "@/lib/offer-input";
 
 export const runtime = "nodejs";
 
@@ -23,6 +23,9 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
     if (tooHigh) throw new HttpError(400, "A reward needs more stamps than the card has", "VALIDATION");
   }
 
+  const welcomeIssue = welcomeStampsIssue(body.welcomeStamps ?? offer.welcomeStamps, rewards ?? offer.rewards);
+  if (welcomeIssue) throw new HttpError(400, welcomeIssue, "VALIDATION");
+
   await prisma.$transaction(async (tx) => {
     await tx.offer.update({
       where: { id: offer.id },
@@ -33,6 +36,7 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
         bannerUrl: body.bannerUrl === undefined ? undefined : body.bannerUrl || null,
         totalStamps: body.totalStamps,
         stampIcon: body.stampIcon,
+        welcomeStamps: body.welcomeStamps,
         isActive: body.isActive,
         sortOrder: body.sortOrder,
       },
@@ -46,7 +50,12 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
       if (removed.length) await tx.offerReward.deleteMany({ where: { id: { in: removed }, offerId: offer.id } });
 
       for (const r of rewards) {
-        const data = { stampsRequired: r.stampsRequired, rewardTitle: r.rewardTitle, rewardNote: r.rewardNote || null };
+        const data = {
+          stampsRequired: r.stampsRequired,
+          rewardTitle: r.rewardTitle,
+          rewardNote: r.rewardNote || null,
+          imageUrl: r.imageUrl || null,
+        };
         if (r.id && keepIds.has(r.id)) {
           await tx.offerReward.update({ where: { id: r.id }, data });
         } else {

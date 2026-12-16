@@ -4,13 +4,12 @@ import { rateLimit } from "@/lib/redis";
 import { findActiveShop } from "@/lib/customer-view";
 import { issueOtp, revokeOtp, OTP_RESEND_SECONDS } from "@/lib/otp";
 import { sendOtpMessage } from "@/lib/whatsapp";
-import { langSchema, nameSchema, phoneSchema, slugSchema } from "@/lib/validation";
+import { langSchema, phoneSchema, slugSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
   slug: slugSchema,
-  name: nameSchema,
   phone: phoneSchema,
   lang: langSchema,
 });

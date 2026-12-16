@@ -5,12 +5,13 @@ import { Star } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
 import { skinProps } from "@/lib/color";
 import { SKINS } from "@/lib/skins";
-import type { CustomerView, PublicOffer, RealtimeEvent, RequestType } from "@/lib/types";
+import type { CustomerView, PublicOffer, PublicReward, RealtimeEvent, RequestType } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
 import { Button, Notice, Sheet, cx, useNow, useToast } from "../ui";
 import { ShopFooter } from "./shop-footer";
-import { VerifyForm } from "./verify-form";
+import { NameForm, VerifyForm } from "./verify-form";
+import { ConfettiBurst, HomeScreenTip, JoinPitch, RewardCelebration } from "./card-extras";
 
 type UntilMap = Record<string, number>;
 
@@ -42,6 +43,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [celebrate, setCelebrate] = useState<{ offerId: string; reward: PublicReward } | null>(null);
+  const [burst, setBurst] = useState(false);
   const refreshing = useRef(false);
 
   const { shop } = view;
@@ -130,15 +133,28 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
         setCooldownUntil((c) => ({ ...c, [event.offerId]: Date.now() + shop.cooldownHours * 3600 * 1000 }));
       }
       if (event.card) setPressed({ offerId: event.offerId, index: event.card.currentStamps });
-      if ("vibrate" in navigator) navigator.vibrate?.([30, 40, 60]);
-      toast(t("card.approved"), "success");
-      if (view.askReview && shop.socialLinks.googleReview) {
+      // Did this stamp reach a reward? Then it's a big moment, not a toast.
+      const before = view.cards[event.offerId]?.currentStamps ?? 0;
+      const after = event.card?.currentStamps ?? before;
+      const unlocked = view.offers
+        .find((o) => o.id === event.offerId)
+        ?.rewards.find((r) => before < r.stampsRequired && after >= r.stampsRequired);
+      if ("vibrate" in navigator) navigator.vibrate?.(unlocked ? [40, 60, 40, 60, 160] : [30, 40, 60]);
+      if (unlocked) {
+        setTimeout(() => setCelebrate({ offerId: event.offerId, reward: unlocked }), 650);
+      } else {
+        toast(t("card.approved"), "success");
+      }
+      if (!unlocked && view.askReview && shop.socialLinks.googleReview) {
         setView((v) => ({ ...v, askReview: false }));
         recordReview("asked");
         setTimeout(() => setReviewOpen(true), 1400);
       }
     } else if (event.status === "APPROVED") {
       toast(t("card.redeemApproved", { reward: event.rewardTitle ?? "" }), "success");
+      if ("vibrate" in navigator) navigator.vibrate?.([40, 60, 120]);
+      setBurst(true);
+      setTimeout(() => setBurst(false), 3600);
     } else if (event.status === "DECLINED") {
       toast(t("card.declined"), "error");
     } else if (event.status === "EXPIRED") {
@@ -225,9 +241,19 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
 
         <main className="mt-7">
           {!verified ? (
-            <div className="ticket px-5 py-6">
-              <VerifyForm slug={shop.slug} onVerified={applyView} />
-            </div>
+            <>
+              {view.offers[0] ? <JoinPitch offer={view.offers[0]} /> : null}
+              <div className="ticket px-5 py-6">
+                <VerifyForm slug={shop.slug} onVerified={applyView} />
+              </div>
+            </>
+          ) : view.needsName ? (
+            <>
+              {view.offers[0] ? <JoinPitch offer={view.offers[0]} /> : null}
+              <div className="ticket px-5 py-6">
+                <NameForm slug={shop.slug} onSaved={applyView} />
+              </div>
+            </>
           ) : (
             <>
               <div className="mb-4 flex items-baseline justify-between gap-3">
@@ -241,6 +267,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                   {t("card.notYou")}
                 </button>
               </div>
+
+              <HomeScreenTip slug={shop.slug} show={view.customer!.totalVisits >= 1} />
 
               {view.offers.length === 0 ? (
                 <Notice className={gu}>{t("card.noOffers")}</Notice>
@@ -264,6 +292,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                         offer={offer}
                         card={card}
                         pressedIndex={pressed?.offerId === offer.id ? pressed.index : null}
+                        socialProof={view.socialProof}
                         renderRewardAction={(reward, state) => {
                           if (state !== "ready") return null;
                           if (pending?.type === "REDEEM" && pending.rewardId === reward.id) {
@@ -326,6 +355,18 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
 
         <ShopFooter shop={shop} onReviewClick={verified ? () => recordReview("clicked") : undefined} />
       </div>
+
+      <RewardCelebration
+        reward={celebrate?.reward ?? null}
+        onClose={() => setCelebrate(null)}
+        onRedeem={() => {
+          const offer = view.offers.find((o) => o.id === celebrate?.offerId);
+          const rewardId = celebrate?.reward.id;
+          setCelebrate(null);
+          if (offer && rewardId) void submit(offer, "REDEEM", rewardId);
+        }}
+      />
+      <ConfettiBurst show={burst} />
 
       <Sheet open={reviewOpen} onClose={() => setReviewOpen(false)} title={t("review.title")} closeLabel={t("common.close")}>
         <p className={cx("text-[15px] leading-relaxed text-stone", gu)}>{t("review.body", { shop: shopName })}</p>

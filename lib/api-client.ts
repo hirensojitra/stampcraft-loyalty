@@ -1,3 +1,4 @@
+import type { CropRect, ImageKind } from "./image-kinds";
 // Browser-side fetch helper with typed JSON and structured errors.
 import { isDictKey, type DictKey } from "./i18n";
 
@@ -59,10 +60,11 @@ export async function api<T>(url: string, options: { method?: string; body?: unk
   return data as T;
 }
 
-export async function uploadImage(file: File, kind: "logo" | "banner"): Promise<string> {
+export async function uploadImage(file: File, kind: ImageKind, crop?: CropRect | null): Promise<string> {
   const form = new FormData();
   form.append("file", file);
   form.append("kind", kind);
+  if (crop) form.append("crop", JSON.stringify(crop));
   let res: Response;
   try {
     res = await fetch("/api/merchant/upload", { method: "POST", body: form, credentials: "same-origin" });

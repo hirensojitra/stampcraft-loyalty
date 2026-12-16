@@ -29,6 +29,8 @@ export interface PublicReward {
   stampsRequired: number;
   rewardTitle: string;
   rewardNote: string | null;
+  /** Square reward photo, or null. */
+  imageUrl: string | null;
 }
 
 export interface PublicOffer {
@@ -39,6 +41,8 @@ export interface PublicOffer {
   bannerUrl: string | null;
   totalStamps: number;
   stampIcon: string;
+  /** Stamps a new customer starts with. */
+  welcomeStamps: number;
   rewards: PublicReward[];
 }
 
@@ -58,6 +62,8 @@ export interface PublicShop {
   /** Customer card style in effect (a locked choice falls back to Classic). */
   skin: SkinId;
   geofenceMeters: number | null;
+  /** Owner switch: show real "N customers got this" counts on the card. */
+  showSocialProof: boolean;
   cooldownHours: number;
 }
 
@@ -86,6 +92,10 @@ export interface CustomerView {
   devMock: boolean;
   /** Offer the Google review prompt after the next approved stamp. */
   askReview: boolean;
+  /** Verified, but new to this shop and no name yet: ask for it before the card. */
+  needsName: boolean;
+  /** Real counts of customers who received each reward in the last 30 days (only when the shop allows it and the count is meaningful). */
+  socialProof: Record<string, number>;
 }
 
 export interface QueueItem {
