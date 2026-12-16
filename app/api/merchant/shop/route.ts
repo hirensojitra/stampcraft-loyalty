@@ -4,6 +4,7 @@ import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
 import { toPublicShop } from "@/lib/serialize";
 import { hexColor, mediaUrl, openingHoursSchema, socialLinksSchema } from "@/lib/validation";
+import { SKIN_IDS, normalizeAllowedSkins } from "@/lib/skins";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ const schema = z
     cooldownHours: z.number().int().min(0, "Cooldown cannot be negative").max(720),
     geofenceMeters: z.number().int().min(25, "Use at least 25 m").max(5000).nullable(),
     themeAccent: hexColor,
+    customerSkin: z.enum(SKIN_IDS),
   })
   .partial();
 
@@ -39,6 +41,9 @@ export const PATCH = handle(async (req: Request) => {
   const lat = body.lat === undefined ? shop.lat : body.lat;
   const lng = body.lng === undefined ? shop.lng : body.lng;
   const geofence = body.geofenceMeters === undefined ? shop.geofenceMeters : body.geofenceMeters;
+  if (body.customerSkin && !normalizeAllowedSkins(shop.allowedSkins).includes(body.customerSkin)) {
+    throw new HttpError(403, "This card style is not unlocked for your shop", "SKIN_LOCKED");
+  }
   if (geofence && (lat == null || lng == null)) {
     throw new HttpError(400, "Capture the shop location before turning on the geofence", "VALIDATION");
   }
@@ -58,6 +63,7 @@ export const PATCH = handle(async (req: Request) => {
       cooldownHours: body.cooldownHours,
       geofenceMeters: body.geofenceMeters,
       themeAccent: body.themeAccent,
+      customerSkin: body.customerSkin,
     },
   });
   return json({ shop: toPublicShop(updated) });

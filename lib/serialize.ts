@@ -1,4 +1,5 @@
 import "server-only";
+import { effectiveSkin } from "./skins";
 import type { Customer, CustomerCard, Offer, OfferReward, Shop, StampRequest } from "@prisma/client";
 import type {
   CardState,
@@ -23,6 +24,7 @@ export function toPublicShop(shop: Shop): PublicShop {
     openingHours: (shop.openingHours ?? {}) as OpeningHours,
     socialLinks: (shop.socialLinks ?? {}) as SocialLinks,
     themeAccent: shop.themeAccent,
+    skin: effectiveSkin(shop.customerSkin, shop.allowedSkins),
     geofenceMeters: shop.geofenceMeters,
     cooldownHours: shop.cooldownHours,
   };

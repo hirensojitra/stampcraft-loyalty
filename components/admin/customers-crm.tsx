@@ -151,7 +151,7 @@ export function CustomersCrm({ shopName }: { shopName: string }) {
         </Notice>
       ) : null}
 
-      <div className="mt-6 overflow-x-auto rounded-[var(--radius-ticket)] border border-line bg-card">
+      <div className="relative mt-6 overflow-x-auto rounded-[var(--radius-ticket)] border border-line bg-card">
         <table className="w-full min-w-[720px] border-collapse text-left text-[15px]">
           <thead>
             <tr className="border-b border-line text-sm text-stone">

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
-import { accentStyle } from "@/lib/color";
+import { skinProps } from "@/lib/color";
+import { SKINS } from "@/lib/skins";
 import type { CustomerView, PublicOffer, RealtimeEvent, RequestType } from "@/lib/types";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
@@ -83,6 +84,19 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
     },
     [shop.slug],
   );
+
+  // The browser bar and overscroll area match the card style.
+  useEffect(() => {
+    const color = SKINS[shop.skin].chrome;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const before = meta?.getAttribute("content") ?? null;
+    meta?.setAttribute("content", color);
+    document.documentElement.style.backgroundColor = color;
+    return () => {
+      if (before) meta?.setAttribute("content", before);
+      document.documentElement.style.backgroundColor = "";
+    };
+  }, [shop.skin]);
 
   // ─── Live updates ──────────────────────────────────────────────────────
   const onEvent = useRef<(e: RealtimeEvent) => void>(() => undefined);
@@ -185,7 +199,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
 
   // ─── Render ────────────────────────────────────────────────────────────
   return (
-    <div style={accentStyle(shop.themeAccent)} className="min-h-dvh">
+    <div {...skinProps(shop.skin, shop.themeAccent)} className="min-h-dvh">
       {view.devMock ? (
         <div className="border-b border-[#efdcb8] bg-warn-soft px-4 py-2 text-center text-xs text-[#7a4a0c]">{t("dev.mock")}</div>
       ) : null}
@@ -201,7 +215,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className={cx("truncate text-[19px] font-semibold leading-tight", lang === "gu" && shop.nameGu && "font-gu")}>
+            <h1 className={cx("skin-title truncate text-[19px] font-semibold leading-tight", lang === "gu" && shop.nameGu && "font-gu")}>
               {shopName}
             </h1>
             {shop.tagline ? <p className="mt-0.5 truncate text-sm text-stone">{shop.tagline}</p> : null}

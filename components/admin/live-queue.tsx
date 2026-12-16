@@ -10,6 +10,7 @@ import { Button, Notice, cx, useNow, useToast } from "../ui";
 import { playChime, unlockAudio } from "./chime";
 import { PushToggle } from "./push-toggle";
 import { RecentActivity } from "./recent-activity";
+import { announceCounterChange } from "./counter-overview";
 
 type Conn = "connecting" | "live" | "reconnecting";
 const SOUND_KEY = "sc_queue_sound";
@@ -28,7 +29,10 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
   const [working, setWorking] = useState<Record<string, "approve" | "decline">>({});
   /** Bumped whenever something is handled, so the activity list reloads. */
   const [activityVersion, setActivityVersion] = useState(0);
-  const bumpActivity = useCallback(() => setActivityVersion((v) => v + 1), []);
+  const bumpActivity = useCallback(() => {
+    setActivityVersion((v) => v + 1);
+    announceCounterChange();
+  }, []);
   const soundRef = useRef(sound);
   soundRef.current = sound;
 
@@ -68,6 +72,7 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
         bumpActivity();
         return;
       }
+      announceCounterChange();
       if (soundRef.current) playChime();
       if (document.hidden) document.title = `• ${t("queue.newRequest", { name: event.request.customer.name })}`;
       return;
@@ -168,9 +173,9 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
     <section aria-labelledby="queue-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h1 id="queue-title" className={cx("text-2xl font-semibold tracking-tight", gu)}>
+          <h2 id="queue-title" className={cx("text-xl font-semibold tracking-tight", gu)}>
             {t("queue.title")}
-          </h1>
+          </h2>
           <span
             className={cx(
               "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
@@ -200,9 +205,13 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
         {!loaded ? (
           <p className={cx("text-stone", gu)}>{t("common.loading")}</p>
         ) : visible.length === 0 ? (
-          <div className="rounded-[var(--radius-ticket)] border border-dashed border-line-strong px-6 py-12 text-center">
-            <Stamp className="mx-auto size-8 text-line-strong" strokeWidth={1.5} aria-hidden />
-            <p className={cx("mx-auto mt-3 max-w-sm text-[15px] leading-relaxed text-stone", gu)}>{t("queue.empty")}</p>
+          <div className="relative overflow-hidden rounded-[20px] border border-dashed border-line-strong bg-card/60 px-6 py-12 text-center">
+            <div className="pointer-events-none absolute left-1/2 top-6 size-40 -translate-x-1/2 rounded-full bg-accent/10 blur-2xl" aria-hidden />
+            <span className="relative mx-auto inline-flex size-16 items-center justify-center rounded-full border-2 border-dashed border-accent/40 text-accent">
+              <Stamp className="size-7" strokeWidth={1.75} aria-hidden />
+            </span>
+            <p className={cx("relative mt-4 text-[17px] font-semibold", gu)}>{t("home.allClear")}</p>
+            <p className={cx("relative mx-auto mt-1.5 max-w-sm text-[15px] leading-relaxed text-stone", gu)}>{t("queue.empty")}</p>
           </div>
         ) : (
           <ul className="flex flex-col gap-4">
@@ -230,7 +239,18 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
                           {t("queue.expiresIn", { time: formatDuration(left) })}
                         </span>
                       </div>
-                      <p className="mt-3 text-[22px] font-semibold leading-tight">{item.customer.name}</p>
+                      <div className="mt-3 flex items-center gap-3">
+                        <span
+                          className={cx(
+                            "inline-flex size-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold",
+                            isRedeem ? "bg-accent text-accent-ink" : "bg-accent/12 text-accent",
+                          )}
+                          aria-hidden
+                        >
+                          {item.customer.name.charAt(0).toUpperCase()}
+                        </span>
+                        <p className="min-w-0 text-[22px] font-semibold leading-tight">{item.customer.name}</p>
+                      </div>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-stone">
                         <span className="num text-ink">{formatPhone(item.customer.phone)}</span>
                         {item.customer.verified ? (
@@ -246,6 +266,11 @@ export function LiveQueue({ vapidPublicKey }: { vapidPublicKey: string | null })
                       <p className={cx("num mt-2 text-sm text-stone", gu)}>
                         {t("queue.progress", { n: item.currentStamps, total: item.offer.totalStamps, offer: item.offer.title })}
                       </p>
+                      <div className="mt-2 flex max-w-xs gap-1" aria-hidden>
+                        {Array.from({ length: item.offer.totalStamps }, (_, i) => (
+                          <span key={i} className={cx("h-1.5 flex-1 rounded-full", i < item.currentStamps ? "bg-accent" : "bg-line")} />
+                        ))}
+                      </div>
                       {isRedeem && item.reward ? (
                         <p className="mt-3 rounded-lg border border-accent/30 bg-accent/[0.06] px-3 py-2 text-[15px] font-medium text-ink">
                           {item.reward.rewardTitle}

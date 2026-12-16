@@ -23,7 +23,7 @@ const DEFAULT_DAY: DayHours = { open: "10:00", close: "21:00", closed: false };
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   const { lang } = useI18n();
   return (
-    <section className="grid gap-5 border-t border-line py-8 first:border-t-0 first:pt-0 md:grid-cols-[220px_minmax(0,1fr)]">
+    <section className="grid grid-cols-1 gap-5 border-t border-line py-8 first:border-t-0 first:pt-0 md:grid-cols-[220px_minmax(0,1fr)]">
       <h2 className={cx("text-base font-semibold", lang === "gu" && "font-gu")}>{title}</h2>
       <div className="flex flex-col gap-5">{children}</div>
     </section>
@@ -186,7 +186,7 @@ export function ProfileForm({
               <span className={gu}>{t("profile.uploadLogo")}</span>
             </Button>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("profile.name")}>
               {(id) => <Input id={id} value={shop.name} onChange={(e) => patch({ name: e.target.value })} required maxLength={80} />}
             </Field>
@@ -212,7 +212,7 @@ export function ProfileForm({
             </Button>
             {locationNote ? <span className={cx("text-sm text-stone", gu)}>{locationNote}</span> : null}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("profile.lat")}>
               {(id) => (
                 <Input
@@ -299,7 +299,7 @@ export function ProfileForm({
         </Section>
 
         <Section title={t("profile.rules")}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t("profile.cooldown")}>
               {(id) => (
                 <Input id={id} type="number" min={0} max={720} className="num" value={cooldown} onChange={(e) => setCooldown(e.target.value)} />
@@ -325,7 +325,7 @@ export function ProfileForm({
           </div>
         </Section>
 
-        <div className="sticky bottom-0 -mx-4 border-t border-line bg-paper/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6">
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line bg-paper/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:bottom-0 lg:-mx-10 lg:px-10">
           {error ? <Notice tone="error" className="mb-3">{error}</Notice> : null}
           <Button type="submit" size="lg" loading={saving}>
             <span className={gu}>{t("common.save")}</span>

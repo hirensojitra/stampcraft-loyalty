@@ -1,4 +1,5 @@
 // Types shared by server and client code. Keep free of server-only imports.
+import type { SkinId } from "./skins";
 
 export type RequestStatus = "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED" | "REVERSED";
 export type RequestType = "STAMP" | "REDEEM";
@@ -54,6 +55,8 @@ export interface PublicShop {
   openingHours: OpeningHours;
   socialLinks: SocialLinks;
   themeAccent: string;
+  /** Customer card style in effect (a locked choice falls back to Classic). */
+  skin: SkinId;
   geofenceMeters: number | null;
   cooldownHours: number;
 }
@@ -138,4 +141,16 @@ export interface StaffMember {
   role: RoleName;
   isActive: boolean;
   createdAt: string;
+}
+
+/** Today's numbers on the counter dashboard. */
+export interface CounterSummary {
+  waiting: number;
+  stampsToday: number;
+  stampsYesterday: number;
+  rewardsToday: number;
+  newCustomersToday: number;
+  customersTotal: number;
+  /** Oldest first, today last: approved stamps per local day. */
+  week: { date: string; stamps: number }[];
 }

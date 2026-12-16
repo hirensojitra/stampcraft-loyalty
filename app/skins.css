@@ -1,0 +1,467 @@
+/* Customer card styles. Each is a material, not just a palette (after the Shuffle themes):
+     Classic   the original white ticket in the shop's own colour
+     Midnight  dark glass, a soft pink glow
+     Paper     cream stock, ink outlines, hard offset shadows, a red pencil
+     Arcade    an 8-bit cabinet: bevelled blocks, scanlines, a yellow bezel
+     Riso      two-ink risograph print: blue and fluoro pink, off-register, halftone
+     Grove     clay and moss, soft pebble shapes
+
+   A style applies to everything inside [data-skin="…"], so the owner's preview can
+   show one style next to another on the same page. Rules here are unlayered on purpose:
+   they must win over Tailwind utilities for shape, shadow and type, never for size. */
+
+/* ─── Fonts (SIL Open Font License, see /fonts/skins/LICENSE.md) ─────────────
+   A browser only downloads a face when a style on screen uses it. */
+
+@font-face {
+  font-family: "Bricolage";
+  src: url("/fonts/skins/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/skins/fraunces.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/skins/fraunces-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/skins/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Silkscreen";
+  src: url("/fonts/skins/silkscreen-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Silkscreen";
+  src: url("/fonts/skins/silkscreen-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("/fonts/skins/pixelify-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/skins/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Young Serif";
+  src: url("/fonts/skins/young-serif.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/skins/figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+/* ─── Shared machinery ─────────────────────────────────────────────────── */
+
+[data-skin] {
+  color: var(--c-ink);
+  background-color: var(--c-paper);
+  background-image: var(--skin-glow, none);
+  font-family: var(--skin-font-body, var(--font-sans));
+  position: relative;
+  isolation: isolate;
+}
+
+/* Texture layer (grain, halftone, scanlines, weave) over the background, under content. */
+[data-skin]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--skin-texture, none);
+  background-size: var(--skin-texture-size, auto);
+  opacity: var(--skin-texture-opacity, 1);
+  mix-blend-mode: var(--skin-texture-blend, normal);
+}
+
+/* Headings and the display type. Gujarati keeps Anek (font-gu) in every style. */
+[data-skin] :is(h1, h2, .skin-display):not(.font-gu) {
+  font-family: var(--skin-font-display, inherit);
+  font-weight: var(--skin-display-weight, 600);
+  letter-spacing: var(--skin-display-tracking, normal);
+  text-transform: var(--skin-display-case, none);
+  font-style: var(--skin-display-style, normal);
+  font-stretch: var(--skin-display-stretch, normal);
+}
+
+[data-skin] .num {
+  font-family: var(--skin-font-num, var(--font-sans));
+}
+
+/* Buttons: filled (accent, primary, approve) and outlined (secondary, decline). */
+[data-skin] :is(.sc-btn-accent, .sc-btn-primary, .sc-btn-approve) {
+  box-shadow: var(--btn-shadow, none);
+  border: var(--btn-border, 0 solid transparent);
+  text-transform: var(--btn-case, none);
+  letter-spacing: var(--btn-tracking, normal);
+  font-weight: var(--btn-weight, 500);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    filter 0.15s ease;
+}
+[data-skin] :is(.sc-btn-secondary, .sc-btn-decline) {
+  box-shadow: var(--btn2-shadow, none);
+  text-transform: var(--btn-case, none);
+  letter-spacing: var(--btn-tracking, normal);
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
+}
+[data-skin] .sc-btn-secondary {
+  border: var(--btn2-border, 1px solid var(--c-line));
+  background: var(--btn2-bg, var(--c-card));
+}
+[data-skin] .sc-btn:not(:disabled):active {
+  transform: var(--btn-press, none);
+  box-shadow: var(--btn-shadow-press, none);
+}
+[data-skin] :is(input, textarea, select) {
+  border-radius: var(--r-input, 0.75rem);
+}
+
+/* The stamp card's earned seal and empty slot. */
+[data-skin] .stamp-seal {
+  border-radius: var(--seal-radius, 999px);
+  color: var(--seal-ink, var(--accent));
+  border: var(--seal-border, 2.5px solid var(--accent));
+  background: var(--seal-bg, color-mix(in srgb, var(--accent) 7%, transparent));
+  box-shadow: var(--seal-shadow, inset 0 0 0 3px var(--c-card), inset 0 0 0 4.5px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+[data-skin] .stamp-seal::after {
+  background: var(--seal-shine, radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 42%));
+  mix-blend-mode: var(--seal-shine-blend, screen);
+}
+[data-skin] .stamp-slot {
+  border-radius: var(--seal-radius, 999px);
+  border: var(--slot-border, 1.5px dashed var(--c-line-strong));
+  background: var(--slot-bg, transparent);
+  box-shadow: var(--slot-shadow, none);
+}
+
+/* ─── Midnight ─────────────────────────────────────────────────────────── */
+
+[data-skin="midnight"] {
+  color-scheme: dark;
+  --c-paper: #121019;
+  --c-card: #1f1b28;
+  --c-ink: #f3eef8;
+  --c-stone: #bcb4ca;
+  --c-muted: #8a8299;
+  --c-line: rgba(255, 255, 255, 0.09);
+  --c-line-strong: rgba(255, 255, 255, 0.2);
+  --accent: #ff80b5;
+  --accent-ink: #26101b;
+  --accent-2: #a898ff;
+
+  --skin-font-body: "Bricolage", var(--font-sans);
+  --skin-font-display: "Bricolage", var(--font-sans);
+  --skin-font-num: "Bricolage", var(--font-sans);
+  --skin-display-weight: 760;
+  --skin-display-tracking: -0.035em;
+
+  --skin-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --skin-texture-size: 180px;
+  --skin-texture-opacity: 0.05;
+  --skin-glow:
+    radial-gradient(700px 420px at 90% -10%, rgba(255, 128, 181, 0.13), transparent 62%),
+    radial-gradient(600px 420px at -10% 105%, rgba(168, 152, 255, 0.12), transparent 62%);
+
+  --r-card: 22px;
+  --r-btn: 14px;
+  --r-input: 12px;
+  --ticket-border: 1px solid rgba(255, 255, 255, 0.08);
+  --ticket-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 30px 60px -30px rgba(0, 0, 0, 0.8);
+  --btn-weight: 650;
+  --btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 12px 26px -14px rgba(255, 128, 181, 0.85);
+  --btn-shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 10px -6px rgba(255, 128, 181, 0.7);
+  --btn-press: translateY(1px) scale(0.99);
+  --btn2-bg: #2a2536;
+  --btn2-border: 1px solid rgba(255, 255, 255, 0.09);
+
+  --seal-border: 1.5px solid rgba(255, 255, 255, 0.35);
+  --seal-bg: radial-gradient(circle at 35% 30%, #ffb3d2, #ff80b5 55%, #c25a9a);
+  --seal-ink: #26101b;
+  --seal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 4px rgba(255, 128, 181, 0.12), 0 10px 22px -8px rgba(255, 128, 181, 0.75);
+  --slot-border: 1px solid rgba(255, 255, 255, 0.07);
+  --slot-bg: #0b0a10;
+  --slot-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+/* ─── Paper ────────────────────────────────────────────────────────────── */
+
+[data-skin="paper"] {
+  color-scheme: light;
+  --c-paper: #efe7d7;
+  --c-card: #faf6ee;
+  --c-ink: #1f1b16;
+  --c-stone: #4c443a;
+  --c-muted: #7f7566;
+  --c-line: rgba(31, 27, 22, 0.18);
+  --c-line-strong: rgba(31, 27, 22, 0.45);
+  --accent: #d6452a;
+  --accent-ink: #fff8ef;
+  --accent-2: #23467d;
+
+  --skin-font-body: "Instrument Sans", var(--font-sans);
+  --skin-font-display: "Fraunces", Georgia, serif;
+  --skin-font-num: "Fraunces", Georgia, serif;
+  --skin-display-weight: 560;
+  --skin-display-tracking: -0.02em;
+  --skin-display-style: italic;
+
+  --skin-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .16 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --skin-texture-size: 220px;
+  --skin-texture-opacity: 0.32;
+  --skin-texture-blend: multiply;
+
+  --r-card: 6px;
+  --r-btn: 6px;
+  --r-input: 4px;
+  --ticket-border: 1.5px solid #1f1b16;
+  --ticket-shadow: 5px 5px 0 #1f1b16;
+  --btn-border: 1.5px solid #1f1b16;
+  --btn-weight: 600;
+  --btn-shadow: 3px 3px 0 #1f1b16;
+  --btn-shadow-press: 0 0 0 #1f1b16;
+  --btn-press: translate(3px, 3px);
+  --btn2-bg: #faf6ee;
+  --btn2-border: 1.5px solid #1f1b16;
+  --btn2-shadow: 3px 3px 0 #1f1b16;
+
+  --seal-border: 1.5px solid #1f1b16;
+  --seal-bg: #d6452a;
+  --seal-ink: #fff8ef;
+  --seal-shadow: 2.5px 2.5px 0 #1f1b16;
+  --seal-shine: none;
+  --slot-border: 1.5px solid rgba(31, 27, 22, 0.35);
+  --slot-bg: repeating-linear-gradient(-45deg, rgba(31, 27, 22, 0.12) 0 1px, transparent 1px 7px);
+}
+[data-skin="paper"] .ticket-perforation {
+  border-top-color: #1f1b16;
+}
+
+/* ─── Arcade ───────────────────────────────────────────────────────────── */
+
+[data-skin="arcade"] {
+  color-scheme: dark;
+  --c-paper: #17133b;
+  --c-card: #2c256b;
+  --c-ink: #fff4d6;
+  --c-stone: #cdc4ff;
+  --c-muted: #9a91da;
+  --c-line: rgba(0, 0, 0, 0.55);
+  --c-line-strong: #000;
+  --accent: #ffd23f;
+  --accent-ink: #17133b;
+  --accent-2: #3be6b8;
+  --arcade-red: #ff4f6d;
+
+  --skin-font-body: "Pixelify Sans", ui-monospace, monospace;
+  --skin-font-display: "Silkscreen", ui-monospace, monospace;
+  --skin-font-num: "Silkscreen", ui-monospace, monospace;
+  --skin-display-weight: 400;
+  --skin-display-case: uppercase;
+  --skin-display-tracking: 0.02em;
+
+  --skin-texture: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.24) 0 2px, transparent 2px 4px);
+  --skin-glow: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+
+  --r-card: 0px;
+  --r-btn: 0px;
+  --r-input: 0px;
+  --ticket-border: 3px solid #000;
+  --ticket-shadow: 0 0 0 3px var(--accent), 0 0 0 6px #000, 10px 10px 0 6px rgba(0, 0, 0, 0.45);
+  --btn-border: 3px solid #000;
+  --btn-case: uppercase;
+  --btn-tracking: 0.04em;
+  --btn-weight: 400;
+  --btn-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.28), inset 4px 4px 0 rgba(255, 255, 255, 0.4), 4px 4px 0 #000;
+  --btn-shadow-press: inset 4px 4px 0 rgba(0, 0, 0, 0.28), 0 0 0 #000;
+  --btn-press: translate(4px, 4px);
+  --btn2-bg: #3a3287;
+  --btn2-border: 3px solid #000;
+  --btn2-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.28), inset 4px 4px 0 rgba(255, 255, 255, 0.14), 4px 4px 0 #000;
+
+  --seal-radius: 0px;
+  --seal-border: 3px solid #000;
+  --seal-bg: var(--accent);
+  --seal-ink: #17133b;
+  --seal-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.3), inset 4px 4px 0 rgba(255, 255, 255, 0.45);
+  --seal-shine: none;
+  --slot-border: 3px solid #000;
+  --slot-bg: repeating-conic-gradient(#141139 0 25%, #0c0a25 0 50%) 0 0 / 8px 8px;
+}
+/* Blocks, not rubber stamps: no tilt. */
+[data-skin="arcade"] .stamp-seal {
+  --seal-rot: 0deg !important;
+}
+/* Silkscreen is wide: keep headings on the card at a size that fits a phone. */
+[data-skin="arcade"] h2:not(.font-gu) {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+[data-skin="arcade"] .skin-title:not(.font-gu) {
+  color: var(--accent);
+  text-shadow:
+    2px 2px 0 var(--arcade-red),
+    4px 4px 0 #000;
+}
+/* Short labels in Silkscreen read better than Pixelify's capitals. */
+[data-skin="arcade"] :is(.sc-btn, .text-xs):not(.font-gu) {
+  font-family: "Silkscreen", ui-monospace, monospace;
+}
+[data-skin="arcade"] .ticket-perforation {
+  border-top: 3px dashed #000;
+}
+
+/* ─── Riso ─────────────────────────────────────────────────────────────── */
+
+[data-skin="riso"] {
+  color-scheme: light;
+  --c-paper: #f4eee3;
+  --c-card: #fbf7ef;
+  --c-ink: #1d3f9e;
+  --c-stone: #3a5ab4;
+  --c-muted: #6f82c2;
+  --c-line: rgba(29, 63, 158, 0.24);
+  --c-line-strong: #1d3f9e;
+  --accent: #1d3f9e;
+  --accent-ink: #fbf7ef;
+  --accent-2: #ff4fa3;
+  --riso-yellow: #ffd60a;
+
+  --skin-font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --skin-font-display: "Archivo", "Arial Black", sans-serif;
+  --skin-font-num: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --skin-display-weight: 860;
+  --skin-display-stretch: 125%;
+  --skin-display-case: uppercase;
+  --skin-display-tracking: -0.01em;
+
+  --skin-texture: radial-gradient(rgba(255, 79, 163, 0.26) 1px, transparent 1.6px);
+  --skin-texture-size: 7px 7px;
+  --skin-texture-blend: multiply;
+
+  --r-card: 0px;
+  --r-btn: 0px;
+  --r-input: 0px;
+  --ticket-border: 2px solid #1d3f9e;
+  --ticket-shadow: 8px 8px 0 #ff4fa3;
+  --btn-case: uppercase;
+  --btn-tracking: 0.03em;
+  --btn-weight: 750;
+  --btn-shadow: 5px 5px 0 #ff4fa3;
+  --btn-shadow-press: 1px 1px 0 #ff4fa3;
+  --btn-press: translate(4px, 4px);
+  --btn2-bg: transparent;
+  --btn2-border: 2px solid #1d3f9e;
+  --btn2-shadow: 4px 4px 0 rgba(255, 79, 163, 0.55);
+
+  --seal-border: 0 solid transparent;
+  --seal-bg: #1d3f9e;
+  --seal-ink: var(--riso-yellow);
+  --seal-shadow: 3px 3px 0 #ff4fa3;
+  --seal-shine: radial-gradient(rgba(251, 247, 239, 0.35) 0.8px, transparent 1.4px) 0 0 / 4px 4px;
+  --seal-shine-blend: normal;
+  --slot-border: 2px solid #1d3f9e;
+  --slot-bg: radial-gradient(rgba(29, 63, 158, 0.35) 1px, transparent 1.6px) 0 0 / 6px 6px;
+}
+/* Off-register: the pink plate sits a little away from the blue. */
+[data-skin="riso"] .skin-title:not(.font-gu) {
+  text-shadow: 0.06em 0.05em 0 rgba(255, 79, 163, 0.9);
+}
+[data-skin="riso"] h2:not(.font-gu) {
+  text-shadow: 2px 2px 0 rgba(255, 79, 163, 0.85);
+  font-size: 1.1rem;
+}
+[data-skin="riso"] .ticket-perforation {
+  border-top: 2px dashed #1d3f9e;
+}
+
+/* ─── Grove ────────────────────────────────────────────────────────────── */
+
+[data-skin="grove"] {
+  color-scheme: light;
+  --c-paper: #e2e5d5;
+  --c-card: #f4f2e8;
+  --c-ink: #1d3325;
+  --c-stone: #405547;
+  --c-muted: #6f8073;
+  --c-line: rgba(29, 51, 37, 0.14);
+  --c-line-strong: rgba(29, 51, 37, 0.32);
+  --accent: #bd5a2c;
+  --accent-ink: #fff6ec;
+  --accent-2: #6a8838;
+
+  --skin-font-body: "Figtree", var(--font-sans);
+  --skin-font-display: "Young Serif", Georgia, serif;
+  --skin-font-num: "Young Serif", Georgia, serif;
+  --skin-display-weight: 400;
+  --skin-display-tracking: -0.015em;
+
+  --skin-texture:
+    repeating-linear-gradient(0deg, rgba(29, 51, 37, 0.035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(29, 51, 37, 0.03) 0 1px, transparent 1px 4px);
+  --skin-texture-blend: multiply;
+  --skin-glow: radial-gradient(800px 500px at 70% 0%, rgba(255, 255, 255, 0.5), transparent 60%);
+
+  --r-card: 28px;
+  --r-btn: 999px;
+  --r-input: 16px;
+  --ticket-border: 0 solid transparent;
+  --ticket-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.7), 0 3px 0 rgba(29, 51, 37, 0.08), 0 30px 50px -32px rgba(29, 51, 37, 0.6);
+  --btn-weight: 650;
+  --btn-shadow: 0 3px 0 #8f3e1a, 0 14px 22px -14px rgba(189, 90, 44, 0.8);
+  --btn-shadow-press: 0 0 0 #8f3e1a;
+  --btn-press: translateY(3px);
+  --btn2-bg: #f4f2e8;
+  --btn2-border: 1px solid rgba(29, 51, 37, 0.14);
+  --btn2-shadow: 0 3px 0 rgba(29, 51, 37, 0.14);
+
+  --seal-radius: 38%;
+  --seal-border: 0 solid transparent;
+  --seal-bg: linear-gradient(160deg, #8fae5a, #6a8838 70%);
+  --seal-ink: #fbfbf2;
+  --seal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 0 rgba(29, 51, 37, 0.25), 0 10px 16px -10px rgba(29, 51, 37, 0.7);
+  --seal-shine: none;
+  --slot-border: 0 solid transparent;
+  --slot-bg: rgba(29, 51, 37, 0.07);
+  --slot-shadow: inset 0 3px 6px rgba(29, 51, 37, 0.14);
+}
+[data-skin="grove"] .skin-title:not(.font-gu)::after {
+  content: ".";
+  color: var(--accent);
+}
+/* Approve buttons in Grove are moss, like the seals. */
+[data-skin="grove"] .sc-btn-approve {
+  --btn-shadow: 0 3px 0 #48602a, 0 14px 22px -14px rgba(106, 136, 56, 0.8);
+  --btn-shadow-press: 0 0 0 #48602a;
+}

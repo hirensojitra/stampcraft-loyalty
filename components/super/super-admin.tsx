@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, LogOut, MessageCircle, Pencil, Plus, Settings2, Users } from "lucide-react";
+import { Check, ExternalLink, Lock, LogOut, MessageCircle, Palette, Pencil, Plus, Settings2, Users } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
+import { SKINS, SKIN_LIST, type SkinId } from "@/lib/skins";
 import { formatPhone } from "@/lib/phone";
 import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
 import { OneTimePassword, People } from "./people";
@@ -14,6 +15,8 @@ interface ShopRow {
   name: string;
   nameGu: string | null;
   isActive: boolean;
+  allowedSkins: SkinId[];
+  customerSkin: SkinId;
   createdAt: string;
   owner: { name: string; phone: string } | null;
   customers: number;
@@ -53,7 +56,12 @@ export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; ad
   const [peopleShop, setPeopleShop] = useState("");
   const [createdOwner, setCreatedOwner] = useState<{ name: string; password: string } | null>(null);
   const [editShop, setEditShop] = useState<ShopRow | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", nameGu: "", slug: "" });
+  const [editForm, setEditForm] = useState<{ name: string; nameGu: string; slug: string; allowedSkins: SkinId[] }>({
+    name: "",
+    nameGu: "",
+    slug: "",
+    allowedSkins: ["classic"],
+  });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [waShop, setWaShop] = useState<ShopRow | null>(null);
@@ -111,7 +119,7 @@ export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; ad
 
   function openEdit(shop: ShopRow) {
     setEditShop(shop);
-    setEditForm({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug });
+    setEditForm({ name: shop.name, nameGu: shop.nameGu ?? "", slug: shop.slug, allowedSkins: shop.allowedSkins });
     setEditError(null);
   }
 
@@ -123,7 +131,7 @@ export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; ad
     try {
       await api(`/api/super/shops/${editShop.id}`, {
         method: "PATCH",
-        body: { name: editForm.name, nameGu: editForm.nameGu.trim() || null, slug: editForm.slug },
+        body: { name: editForm.name, nameGu: editForm.nameGu.trim() || null, slug: editForm.slug, allowedSkins: editForm.allowedSkins },
       });
       toast(`${editForm.name.trim()} saved`, "success");
       setEditShop(null);
@@ -309,6 +317,21 @@ export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; ad
                         /s/{s.slug}
                         <ExternalLink className="size-3.5" aria-hidden />
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(s)}
+                        className="mt-1.5 flex items-center gap-2 text-xs text-stone hover:text-ink"
+                        title={`Card styles: ${s.allowedSkins.map((k) => SKINS[k].name).join(", ")}`}
+                      >
+                        <span className="flex -space-x-1" aria-hidden>
+                          {s.allowedSkins.map((k) => (
+                            <span key={k} className="size-3.5 rounded-full border border-card" style={{ background: SKINS[k].swatch[2] }} />
+                          ))}
+                        </span>
+                        <span className="num">
+                          {s.allowedSkins.length}/{SKIN_LIST.length} styles · {SKINS[s.customerSkin].name}
+                        </span>
+                      </button>
                     </td>
                     <td className="px-5 py-3">
                       {s.owner ? (
@@ -429,6 +452,74 @@ export function SuperAdmin({ adminId, adminName, appUrl }: { adminId: string; ad
                 />
               )}
             </Field>
+            <fieldset className="border-t border-line pt-4">
+              <legend className="flex items-center gap-2 text-sm font-medium">
+                <Palette className="size-4 text-stone" aria-hidden />
+                Card styles the owner can use
+              </legend>
+              <p className="mt-1 text-sm text-stone">
+                Unlock styles as part of the shop&apos;s plan. The owner picks one in Card style. Classic is always included.
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {SKIN_LIST.map((meta) => {
+                  const on = editForm.allowedSkins.includes(meta.id);
+                  const always = meta.id === "classic";
+                  return (
+                    <label
+                      key={meta.id}
+                      className={cx(
+                        "relative flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors",
+                        on ? "border-ink bg-paper" : "border-line hover:border-line-strong",
+                        always && "cursor-default",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={on}
+                        disabled={always}
+                        onChange={(e) =>
+                          setEditForm((f) => ({
+                            ...f,
+                            allowedSkins: e.target.checked
+                              ? SKIN_LIST.map((m) => m.id).filter((id) => id === meta.id || f.allowedSkins.includes(id))
+                              : f.allowedSkins.filter((id) => id !== meta.id),
+                          }))
+                        }
+                      />
+                      <span
+                        className="grid size-8 shrink-0 grid-cols-2 overflow-hidden rounded-lg border border-line"
+                        aria-hidden
+                      >
+                        {meta.swatch.map((c, i) => (
+                          <span key={i} style={{ background: c }} />
+                        ))}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">{meta.name}</span>
+                        <span className="block text-xs text-stone">
+                          {always ? "Always included" : editShop.customerSkin === meta.id ? "In use" : on ? "Unlocked" : "Locked"}
+                        </span>
+                      </span>
+                      <span
+                        className={cx(
+                          "inline-flex size-5 shrink-0 items-center justify-center rounded-md border",
+                          on ? "border-ink bg-ink text-paper" : "border-line-strong text-transparent",
+                        )}
+                        aria-hidden
+                      >
+                        {on ? <Check className="size-3.5" /> : <Lock className="size-3 text-muted" />}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {!editForm.allowedSkins.includes(editShop.customerSkin) ? (
+                <Notice tone="warn" className="mt-3">
+                  {SKINS[editShop.customerSkin].name} is in use. Locking it puts this shop&apos;s customers back on Classic.
+                </Notice>
+              ) : null}
+            </fieldset>
             {editForm.slug !== editShop.slug ? (
               <Notice tone="warn">
                 Changing the link breaks QR codes and links already printed or shared for /s/{editShop.slug}. The owner will need to print a new QR code.

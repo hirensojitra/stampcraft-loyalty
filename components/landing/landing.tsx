@@ -22,13 +22,13 @@ import {
   Undo2,
   Users,
 } from "lucide-react";
+import { CONTACT, contactWhatsApp } from "@/lib/contact";
 import { demoOffer } from "@/lib/demo";
 import { LangToggle, useI18n } from "../i18n-provider";
 import { StampCard } from "../stamp-card";
 import { cx } from "../ui";
 
-export const CONTACT = { name: "Hiren Sojitra", phone: "9429558759", display: "+91 94295 58759" };
-const waLink = (text: string) => `https://wa.me/91${CONTACT.phone}?text=${encodeURIComponent(text)}`;
+const waLink = contactWhatsApp;
 
 // ─── Copy ──────────────────────────────────────────────────────────────────
 

@@ -24,7 +24,7 @@ type Variant = "primary" | "accent" | "approve" | "decline" | "secondary" | "gho
 type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-ink text-white hover:bg-[#2a2a2e] disabled:bg-[#a8a29e]",
+  primary: "bg-ink text-paper hover:opacity-90 disabled:opacity-40",
   accent: "bg-accent text-accent-ink hover:brightness-95 disabled:opacity-50",
   approve: "bg-approve text-white hover:bg-[#185c42] disabled:opacity-50",
   decline: "bg-card text-decline border border-[#e6c4bf] hover:bg-decline-soft disabled:opacity-50",
@@ -32,10 +32,11 @@ const VARIANTS: Record<Variant, string> = {
   ghost: "bg-transparent text-stone hover:text-ink hover:bg-black/[0.04] disabled:opacity-50",
 };
 
+// Corner radius follows the customer card style (--r-btn) where one is set.
 const SIZES: Record<Size, string> = {
-  sm: "h-9 px-3 text-sm rounded-lg",
-  md: "h-11 px-4 text-[15px] rounded-xl",
-  lg: "h-14 px-6 text-base rounded-2xl",
+  sm: "h-9 px-3 text-sm rounded-[var(--r-btn,0.5rem)]",
+  md: "h-11 px-4 text-[15px] rounded-[var(--r-btn,0.75rem)]",
+  lg: "h-14 px-6 text-base rounded-[var(--r-btn,1rem)]",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -55,7 +56,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cx(
-        "inline-flex select-none items-center justify-center gap-2 font-medium transition-[background,color,border,filter] disabled:cursor-not-allowed",
+        "sc-btn inline-flex select-none items-center justify-center gap-2 font-medium transition-[background,color,border,filter] disabled:cursor-not-allowed",
+        `sc-btn-${variant}`,
         VARIANTS[variant],
         SIZES[size],
         block && "w-full",
@@ -72,7 +74,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 // ─── Form fields ─────────────────────────────────────────────────────────
 
 const inputBase =
-  "w-full rounded-xl border border-line bg-card px-3.5 text-[15px] text-ink placeholder:text-muted transition-colors hover:border-line-strong focus:border-ink focus:outline-none disabled:bg-paper disabled:text-muted";
+  "w-full rounded-[var(--r-input,0.75rem)] border border-line bg-card px-3.5 text-[15px] text-ink placeholder:text-muted transition-colors hover:border-line-strong focus:border-ink focus:outline-none disabled:bg-paper disabled:text-muted";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...rest },
@@ -210,7 +212,7 @@ export function Sheet({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="sheet-enter relative w-full max-w-md rounded-t-3xl border border-line bg-card px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:rounded-3xl"
+        className="sheet-enter relative w-full max-w-md rounded-t-3xl border border-line bg-card text-ink px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:rounded-3xl"
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <h2 className="text-lg font-semibold leading-snug">{title}</h2>
@@ -271,7 +273,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4"
+        className="sc-toasts pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4"
       >
         {toasts.map((t) => (
           <div

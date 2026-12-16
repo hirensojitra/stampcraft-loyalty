@@ -61,6 +61,10 @@ model Shop {
   cooldownHours  Int      @default(12)
   geofenceMeters Int?
   themeAccent    String   @default("#C84B31")
+  /// Customer card style chosen by the owner (see lib/skins.ts)
+  customerSkin   String   @default("classic")
+  /// Styles the super admin has unlocked for this shop; Classic is always included
+  allowedSkins   String[] @default(["classic"])
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
 

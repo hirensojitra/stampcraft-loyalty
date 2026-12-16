@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { SKINS, type SkinId } from "./skins";
 
 /** Picks white or charcoal text for a given hex background (WCAG relative luminance). */
 export function readableInk(hex: string): string {
@@ -17,4 +18,9 @@ export function readableInk(hex: string): string {
 
 export function accentStyle(hex: string): CSSProperties {
   return { ["--accent" as string]: hex, ["--accent-ink" as string]: readableInk(hex) } as CSSProperties;
+}
+
+/** Props that put a customer card style on an element: the style, plus the shop colour where the style uses it. */
+export function skinProps(skin: SkinId, shopAccent: string): { "data-skin": SkinId; style: CSSProperties } {
+  return { "data-skin": skin, style: SKINS[skin].usesShopAccent ? accentStyle(shopAccent) : {} };
 }

@@ -5,6 +5,7 @@ import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { generatePassword } from "@/lib/passwords";
 import { startOfMonthInTz } from "@/lib/time";
+import { effectiveSkin, normalizeAllowedSkins } from "@/lib/skins";
 import { nameSchema, passwordSchema, phoneSchema, slugSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -51,6 +52,8 @@ export const GET = handle(async () => {
       name: s.name,
       nameGu: s.nameGu,
       isActive: s.isActive,
+      allowedSkins: normalizeAllowedSkins(s.allowedSkins),
+      customerSkin: effectiveSkin(s.customerSkin, s.allowedSkins),
       createdAt: s.createdAt.toISOString(),
       owner: s.users[0] ?? null,
       customers: s._count.customers,

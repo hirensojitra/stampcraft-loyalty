@@ -22,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     const user = await requireShopUser();
     const shop = await prisma.shop.findUniqueOrThrow({
       where: { id: user.shopId },
-      select: { name: true, nameGu: true, slug: true, themeAccent: true },
+      select: { name: true, nameGu: true, slug: true, themeAccent: true, logoUrl: true },
     });
     content = (
       <AdminShell user={{ name: user.name, role: user.role }} shop={shop}>

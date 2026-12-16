@@ -223,7 +223,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
             <p className={cx("text-[15px] text-stone", gu)}>{t("offers.empty")}</p>
           </div>
         ) : (
-          <ul className="mt-6 grid gap-4 md:grid-cols-2">
+          <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
             {offers.map((o) => (
               <li key={o.id} className={cx("ticket p-5", !o.isActive && "opacity-70")}>
                 <div className="flex items-start gap-4">
@@ -257,7 +257,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
           </ul>
         )
       ) : (
-        <div ref={editorRef} className="mt-6 grid scroll-mt-32 gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div ref={editorRef} className="mt-6 grid grid-cols-1 scroll-mt-32 gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
           <form
             className="flex flex-col gap-6"
             onSubmit={(e) => {
@@ -267,7 +267,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
           >
             <h2 className={cx("text-lg font-semibold", gu)}>{draft.id ? t("offers.edit") : t("offers.create")}</h2>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={t("offers.fieldTitle")}>
                 {(id) => <Input id={id} value={draft.title} onChange={(e) => patch({ title: e.target.value })} required maxLength={80} />}
               </Field>
@@ -284,7 +284,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
               )}
             </Field>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={t("offers.fieldStamps")}>
                 {(id) => (
                   <Input
@@ -368,7 +368,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
             <fieldset className="flex flex-col gap-3">
               <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("offers.rewards")}</legend>
               {draft.rewards.map((r) => (
-                <div key={r.key} className="grid gap-3 rounded-xl border border-line bg-card p-4 sm:grid-cols-[110px_minmax(0,1fr)_auto]">
+                <div key={r.key} className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-card p-4 sm:grid-cols-[110px_minmax(0,1fr)_auto]">
                   <Field label={t("offers.rewardAt")}>
                     {(id) => (
                       <Input
@@ -451,7 +451,7 @@ export function OffersBuilder({ initialAccent }: { initialAccent: string }) {
           </form>
 
           {preview ? (
-            <aside className="lg:sticky lg:top-32 lg:self-start" aria-label={t("offers.preview")}>
+            <aside className="lg:sticky lg:top-10 lg:self-start" aria-label={t("offers.preview")}>
               <p className={cx("mb-3 text-sm font-medium text-stone", gu)}>{t("offers.preview")}</p>
               <div className="mx-auto w-full max-w-[380px] rounded-[32px] border border-line-strong bg-paper p-4 shadow-[0_18px_40px_-28px_rgba(24,24,27,0.45)]">
                 <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-line-strong" aria-hidden />

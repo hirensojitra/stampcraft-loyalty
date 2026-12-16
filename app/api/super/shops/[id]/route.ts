@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireSuperAdmin } from "@/lib/auth";
 import { slugSchema } from "@/lib/validation";
+import { DEFAULT_SKIN, SKIN_IDS, normalizeAllowedSkins } from "@/lib/skins";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,8 @@ const schema = z
     isActive: z.boolean(),
     waRewardAlertsAllowed: z.boolean(),
     waMonthlyLimit: z.number().int().min(0, "Limit cannot be negative").max(1_000_000).nullable(),
+    /** Card styles the owner may choose from. Classic is always added. */
+    allowedSkins: z.array(z.enum(SKIN_IDS)).max(SKIN_IDS.length),
   })
   .partial();
 
@@ -28,9 +31,14 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
       throw new HttpError(409, "That shop link is already taken", "EXISTS");
     }
   }
+  const allowedSkins = body.allowedSkins ? normalizeAllowedSkins(body.allowedSkins) : undefined;
+  // Taking away the style a shop is using puts its customers back on Classic.
+  const customerSkin = allowedSkins && !allowedSkins.includes(shop.customerSkin as never) ? DEFAULT_SKIN : undefined;
   await prisma.shop.update({
     where: { id },
     data: {
+      allowedSkins,
+      customerSkin,
       name: body.name,
       nameGu: body.nameGu === undefined ? undefined : body.nameGu || null,
       slug: body.slug,

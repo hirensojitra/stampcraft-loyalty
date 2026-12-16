@@ -298,7 +298,7 @@ export function StandeeGenerator({
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_260px] md:items-start">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_260px] md:items-start">
       <div className="flex flex-col gap-5">
         <p className={cx("text-[15px] leading-relaxed text-stone", gu)}>{t("profile.standeeHint")}</p>
 

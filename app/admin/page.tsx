@@ -1,22 +1,28 @@
-import { getAdminClaims } from "@/lib/auth";
+import { requireShopUser } from "@/lib/auth";
 import { LiveQueue } from "@/components/admin/live-queue";
 import { CounterLookup } from "@/components/admin/counter-lookup";
+import { CounterOverview } from "@/components/admin/counter-overview";
 
 export const dynamic = "force-dynamic";
 
 export default async function QueuePage() {
-  const claims = await getAdminClaims();
-  const isOwner = claims?.role === "SHOP_OWNER";
+  const user = await requireShopUser();
+  const isOwner = user.role === "SHOP_OWNER";
   const vapid = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || null;
 
   return (
-    <div className={isOwner ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]" : ""}>
-      <LiveQueue vapidPublicKey={vapid} />
-      {isOwner ? (
-        <aside className="lg:sticky lg:top-32 lg:self-start">
-          <CounterLookup />
-        </aside>
-      ) : null}
-    </div>
+    <>
+      <CounterOverview userName={user.name} />
+      <div className={isOwner ? "grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_340px]" : "min-w-0"}>
+        <div className="min-w-0">
+          <LiveQueue vapidPublicKey={vapid} />
+        </div>
+        {isOwner ? (
+          <aside className="min-w-0 xl:sticky xl:top-10 xl:self-start">
+            <CounterLookup />
+          </aside>
+        ) : null}
+      </div>
+    </>
   );
 }

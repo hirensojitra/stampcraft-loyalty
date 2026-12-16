@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Anek_Gujarati, Inter } from "next/font/google";
 import "./globals.css";
+import "./skins.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const anek = Anek_Gujarati({

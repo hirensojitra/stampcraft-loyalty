@@ -81,7 +81,7 @@ export function StaffManager() {
   const owners = staff?.filter((m) => m.role === "SHOP_OWNER") ?? [];
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
       <section>
         <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("staff.title")}</h1>
         <p className={cx("mt-2 max-w-xl text-[15px] leading-relaxed text-stone", gu)}>{t("staff.hint")}</p>
