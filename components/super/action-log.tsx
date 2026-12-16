@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/billing-shared";
-import { CsvButton, PageHeader, SearchBox, Select, TD, TH } from "./kit";
+import { CsvButton, PageHeader, SearchBox, Select, TD, TH, inputDate } from "./kit";
 
 interface Action {
   id: string;
@@ -57,7 +57,7 @@ export function ActionLog() {
         <CsvButton
           disabled={!visible.length}
           onClick={() =>
-            downloadCsv(`stampcraft-action-log-${new Date().toISOString().slice(0, 10)}.csv`, [
+            downloadCsv(`stampcraft-action-log-${inputDate(new Date())}.csv`, [
               ["When", "Who", "Action", "Shop", "What changed"],
               ...visible.map((r) => [r.createdAt, r.actorName, r.action, r.shopName, r.summary]),
             ])

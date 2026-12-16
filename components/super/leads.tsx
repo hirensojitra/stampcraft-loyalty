@@ -105,9 +105,9 @@ export function Leads() {
         <CsvButton
           disabled={!visible.length}
           onClick={() =>
-            downloadCsv(`stampcraft-leads-${new Date().toISOString().slice(0, 10)}.csv`, [
+            downloadCsv(`stampcraft-leads-${inputDate(new Date())}.csv`, [
               ["Received", "Name", "Shop", "City", "Phone", "Stage", "Follow up", "Note", "Source"],
-              ...visible.map((l) => [l.createdAt.slice(0, 10), l.name, l.shopName, l.city, l.phone, STAGE[l.status].label, l.followUpAt?.slice(0, 10), l.note, l.source]),
+              ...visible.map((l) => [inputDate(l.createdAt), l.name, l.shopName, l.city, l.phone, STAGE[l.status].label, inputDate(l.followUpAt), l.note, l.source]),
             ])
           }
         />

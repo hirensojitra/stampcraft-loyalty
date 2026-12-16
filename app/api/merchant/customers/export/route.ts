@@ -57,7 +57,8 @@ export async function GET(req: Request) {
 
     // BOM so Excel opens Gujarati names correctly.
     const csv = "﻿" + [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-    const date = new Date().toISOString().slice(0, 10);
+    // File name dated by the India calendar, not UTC.
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIMEZONE }).format(new Date());
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

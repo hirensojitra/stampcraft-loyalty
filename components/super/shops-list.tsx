@@ -9,7 +9,7 @@ import { downloadCsv, formatINR, STATUS_LABEL } from "@/lib/billing-shared";
 import { formatPhone } from "@/lib/phone";
 import type { SuperShopRow } from "@/lib/super-data";
 import { Button, Field, Input, Notice, Sheet, cx, useToast } from "../ui";
-import { CsvButton, PageHeader, Pill, SearchBox, Select, StatusPill, TD, TH, day, relative } from "./kit";
+import { CsvButton, PageHeader, Pill, SearchBox, Select, StatusPill, TD, TH, day, inputDate, relative } from "./kit";
 import type { PlanRow } from "./plans";
 import { categoryIcon, type CategoryRow } from "@/lib/categories";
 
@@ -112,7 +112,7 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
   }, [shops, query, status, plan, category]);
 
   function exportCsv() {
-    downloadCsv(`stampcraft-shops-${new Date().toISOString().slice(0, 10)}.csv`, [
+    downloadCsv(`stampcraft-shops-${inputDate(new Date())}.csv`, [
       ["Shop", "Category", "Link", "Owner", "Owner phone", "Live", "Plan", "Status", "Trial ends", "Paid until", "Customers", "Stamps 30d", "Rewards", "Last stamp", "At risk", "Setup done", "WhatsApp cost this month", "Created"],
       ...visible.map((s) => [
         s.name,
@@ -123,16 +123,16 @@ export function ShopsList({ appUrl }: { appUrl: string }) {
         s.isActive ? "yes" : "no",
         s.plan?.name ?? "",
         STATUS_LABEL[s.subscription.status],
-        s.trialEndsAt?.slice(0, 10),
-        s.paidUntil?.slice(0, 10),
+        inputDate(s.trialEndsAt),
+        inputDate(s.paidUntil),
         s.customers,
         s.stamps30d,
         s.rewardsRedeemed,
-        s.health.lastStampAt?.slice(0, 10),
+        inputDate(s.health.lastStampAt),
         s.health.reason ?? "",
         `${s.setup.filter((x) => x.done).length}/${s.setup.length}`,
         s.whatsapp.costThisMonth,
-        s.createdAt.slice(0, 10),
+        inputDate(s.createdAt),
       ]),
     ]);
   }

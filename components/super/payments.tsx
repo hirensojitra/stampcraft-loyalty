@@ -6,7 +6,7 @@ import { FileText } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { METHOD_LABEL, downloadCsv, formatINR, type PAYMENT_METHODS } from "@/lib/billing-shared";
 import { cx } from "../ui";
-import { CsvButton, PageHeader, Pill, SearchBox, Select, Stat, TD, TH, day } from "./kit";
+import { CsvButton, PageHeader, Pill, SearchBox, Select, Stat, TD, TH, day, inputDate } from "./kit";
 
 interface Row {
   id: string;
@@ -79,20 +79,20 @@ export function Payments() {
         <CsvButton
           disabled={!visible.length}
           onClick={() =>
-            downloadCsv(`stampcraft-payments-${new Date().toISOString().slice(0, 10)}.csv`, [
+            downloadCsv(`stampcraft-payments-${inputDate(new Date())}.csv`, [
               ["Receipt", "Date paid", "Shop", "Plan", "Amount", "Method", "Reference", "Period from", "Period to", "Recorded by", "Cancelled"],
               ...visible.map((r) => [
                 r.receiptNo,
-                r.paidAt.slice(0, 10),
+                inputDate(r.paidAt),
                 r.shop.name,
                 r.planName,
                 r.amount,
                 METHOD_LABEL[r.method],
                 r.reference,
-                r.periodStart.slice(0, 10),
-                r.periodEnd.slice(0, 10),
+                inputDate(r.periodStart),
+                inputDate(r.periodEnd),
                 r.recordedBy,
-                r.voidedAt ? r.voidedAt.slice(0, 10) : "",
+                inputDate(r.voidedAt),
               ]),
             ])
           }
