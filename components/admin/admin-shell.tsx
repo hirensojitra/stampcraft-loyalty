@@ -7,6 +7,7 @@ import {
   BellRing,
   ChevronRight,
   ExternalLink,
+  KeyRound,
   LogOut,
   Menu,
   Palette,
@@ -27,6 +28,7 @@ import { Sheet, cx } from "../ui";
 import type { OwnerAccount } from "@/lib/account";
 import { AccountProvider } from "../account/account-context";
 import { AccountNotices } from "../account/account-notices";
+import { ChangePasswordSheet } from "../account/change-password";
 
 interface NavItem {
   href: string;
@@ -84,6 +86,7 @@ export function AdminShell({
   const { t, lang } = useI18n();
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const gu = lang === "gu" ? "font-gu" : "";
   const isOwner = user.role === "SHOP_OWNER";
   const items = NAV.filter((n) => isOwner || !n.ownerOnly);
@@ -170,6 +173,15 @@ export function AdminShell({
             <LangToggle className="h-9 min-w-9 px-3" />
             <button
               type="button"
+              onClick={() => setPwOpen(true)}
+              aria-label={t("password.changeTitle")}
+              title={t("password.changeTitle")}
+              className="inline-flex size-9 items-center justify-center rounded-full text-stone hover:bg-black/[0.05] hover:text-ink"
+            >
+              <KeyRound className="size-[18px]" aria-hidden />
+            </button>
+            <button
+              type="button"
               onClick={() => void signOut()}
               aria-label={t("common.signOut")}
               className="inline-flex size-9 items-center justify-center rounded-full text-stone hover:bg-black/[0.05] hover:text-ink"
@@ -192,6 +204,14 @@ export function AdminShell({
               </p>
             </div>
             <LangToggle className="h-10 min-w-10 px-3" />
+            <button
+              type="button"
+              onClick={() => setPwOpen(true)}
+              aria-label={t("password.changeTitle")}
+              className="inline-flex size-10 items-center justify-center rounded-full text-stone hover:bg-black/[0.05] hover:text-ink"
+            >
+              <KeyRound className="size-5" aria-hidden />
+            </button>
             {hasBottomBar ? null : (
               <button
                 type="button"
@@ -308,6 +328,7 @@ export function AdminShell({
           <span className={gu}>{t("common.signOut")}</span>
         </button>
       </Sheet>
+      <ChangePasswordSheet open={pwOpen} onClose={() => setPwOpen(false)} portal="shop" />
     </div>
   );
 }

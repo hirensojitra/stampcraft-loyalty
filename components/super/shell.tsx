@@ -7,6 +7,7 @@ import {
   BadgeIndianRupee,
   ChevronRight,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { accentStyle } from "@/lib/color";
 import { Sheet, cx } from "../ui";
+import { ChangePasswordSheet } from "../account/change-password";
 
 interface NavItem {
   href: string;
@@ -48,14 +50,15 @@ const isActive = (href: string, pathname: string) => (href === "/super-admin" ? 
 export function SuperShell({ adminName, children }: { adminName: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const primary = NAV.filter((n) => n.primary);
   const secondary = NAV.filter((n) => !n.primary);
   const moreActive = secondary.some((n) => isActive(n.href, pathname));
   useEffect(() => setMoreOpen(false), [pathname]);
 
   async function signOut() {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    window.location.href = "/login";
+    await fetch("/api/auth/logout?portal=admin", { method: "POST" }).catch(() => undefined);
+    window.location.href = "/super-admin/login";
   }
 
   const mark = (
@@ -109,6 +112,15 @@ export function SuperShell({ adminName, children }: { adminName: string; childre
             <p className="truncate text-sm font-medium">{adminName}</p>
             <p className="truncate text-xs text-stone">Super admin</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setPwOpen(true)}
+            aria-label="Change password"
+            title="Change password"
+            className="inline-flex size-9 items-center justify-center rounded-full text-stone hover:bg-black/[0.05] hover:text-ink"
+          >
+            <KeyRound className="size-[18px]" aria-hidden />
+          </button>
           <button
             type="button"
             onClick={() => void signOut()}
@@ -196,6 +208,17 @@ export function SuperShell({ adminName, children }: { adminName: string; childre
         </ul>
         <button
           type="button"
+          onClick={() => {
+            setMoreOpen(false);
+            setPwOpen(true);
+          }}
+          className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line text-[15px] font-medium hover:bg-black/[0.035]"
+        >
+          <KeyRound className="size-4" aria-hidden />
+          Change password
+        </button>
+        <button
+          type="button"
           onClick={() => void signOut()}
           className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line text-[15px] font-medium text-decline hover:bg-decline-soft"
         >
@@ -203,6 +226,7 @@ export function SuperShell({ adminName, children }: { adminName: string; childre
           Sign out
         </button>
       </Sheet>
+      <ChangePasswordSheet open={pwOpen} onClose={() => setPwOpen(false)} portal="admin" />
     </div>
   );
 }

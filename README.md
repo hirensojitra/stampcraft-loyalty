@@ -27,7 +27,11 @@ Open:
 | --- | --- | --- |
 | http://localhost:3000/s/khodaldham-cover-house | Customer | WhatsApp OTP (mocked) |
 | http://localhost:3000/login → /admin | Shop owner | `9876543210` / `Owner@123` |
-| http://localhost:3000/login → /super-admin | Super admin | `9999999999` / `Admin@123` |
+| http://localhost:3000/super-admin/login → /super-admin | Super admin | `9999999999` / `Admin@123` |
+
+Shops and the platform admin sign in on separate pages with separate cookies (`sc_session` and `sc_admin`). Each page only accepts its own accounts, so one browser can stay signed in to both, and signing out of one leaves the other alone.
+
+Passwords: **Forgot password?** on either login page sends a 6-digit WhatsApp code to shop owners and super admins (reset codes use their own `pwd:*` Redis keys). Staff don't get codes; their shop owner resets them in Staff. Everyone signed in can use **Change password** (key icon in the menu); it needs the current password, keeps this device signed in and signs out the others.
 
 If `docker compose` says a port is already allocated, set `POSTGRES_PORT` (or `REDIS_PORT`) in `.env` to a free port such as `5433`, and use the same port in `DATABASE_URL` (or `REDIS_URL`).
 
