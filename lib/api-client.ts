@@ -46,8 +46,9 @@ export async function api<T>(url: string, options: { method?: string; body?: unk
   }
   if (res.status === 401 && data.code === "SESSION_ENDED" && typeof window !== "undefined") {
     // Password or access changed: clear the old sign-in and go to the login page.
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    const admin = window.location.pathname.startsWith("/super-admin");
+    await fetch(`/api/auth/logout?portal=${admin ? "admin" : "shop"}`, { method: "POST" }).catch(() => undefined);
+    window.location.href = `${admin ? "/super-admin/login" : "/login"}?next=${encodeURIComponent(window.location.pathname)}`;
   }
   if (!res.ok) {
     throw new ApiError(

@@ -21,7 +21,7 @@ export default async function SuperAdminLayout({ children }: { children: React.R
   return (
     <I18nProvider initialLang="en" cookieName={ADMIN_LANG_COOKIE}>
       <ToastProvider>
-        {user ? <SuperShell adminName={user.name}>{children}</SuperShell> : <AccessBlocked reason={sessionEnded ? "session" : undefined} />}
+        {user ? <SuperShell adminName={user.name}>{children}</SuperShell> : <AccessBlocked portal="admin" reason={sessionEnded ? "session" : undefined} />}
       </ToastProvider>
     </I18nProvider>
   );

@@ -33,7 +33,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const res = json({ ok: true, password: generated });
   if (user.id === admin.userId) {
     // Changing your own password ends your other sign-ins, not this one.
-    setAdminCookie(res, await signAdminToken({ sub: user.id, role: user.role, shopId: user.shopId, name: user.name }));
+    setAdminCookie(res, "admin", await signAdminToken({ sub: user.id, role: user.role, shopId: user.shopId, name: user.name }));
   }
   return res;
 });

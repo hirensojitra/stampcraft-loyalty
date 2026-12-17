@@ -4,14 +4,17 @@ import type { NextResponse } from "next/server";
 import { prisma } from "./db";
 import { HttpError } from "./http";
 import {
-  ADMIN_COOKIE,
   ADMIN_MAX_AGE,
   CUSTOMER_COOKIE,
   CUSTOMER_MAX_AGE,
+  PORTAL_COOKIE,
+  PORTAL_ROLES,
   cookieSecure,
-  verifyAdminToken,
+  portalOfRole,
   verifyCustomerToken,
+  verifyPortalToken,
   type CustomerClaims,
+  type Portal,
   type Role,
 } from "./jwt";
 
@@ -26,14 +29,24 @@ export interface ShopSessionUser extends SessionUser {
   shopId: string;
 }
 
-export async function getAdminClaims() {
+/** The signed-in claims for one portal, or null. A cookie holding the other portal's role is ignored. */
+export async function getAdminClaims(portal: Portal) {
   const store = await cookies();
-  return verifyAdminToken(store.get(ADMIN_COOKIE)?.value);
+  return verifyPortalToken(portal, store.get(PORTAL_COOKIE[portal])?.value);
 }
 
-/** Verifies the cookie AND re-checks the DB so disabled users/shops lose access immediately. */
+/**
+ * Verifies the portal cookie AND re-checks the DB so disabled users/shops lose access immediately.
+ * Shop roles are read from the shop sign-in, SUPER_ADMIN from the admin sign-in; when `roles` spans
+ * both (e.g. receipts), the admin sign-in is tried first.
+ */
 export async function requireAdmin(roles: Role[]): Promise<SessionUser> {
-  const claims = await getAdminClaims();
+  const portals = (["admin", "shop"] as const).filter((p) => PORTAL_ROLES[p].some((r) => roles.includes(r)));
+  let claims = null;
+  for (const portal of portals) {
+    claims = await getAdminClaims(portal);
+    if (claims) break;
+  }
   if (!claims) throw new HttpError(401, "Please sign in", "UNAUTHENTICATED");
 
   const user = await prisma.user.findUnique({
@@ -53,6 +66,10 @@ export async function requireAdmin(roles: Role[]): Promise<SessionUser> {
   if (user.sessionsValidAfter && (claims.issuedAtMs ?? 0) < user.sessionsValidAfter.getTime()) {
     throw new HttpError(401, "Please sign in again", "SESSION_ENDED");
   }
+  // A role moved across portals (e.g. owner made super admin) must sign in on the other page.
+  if (portalOfRole(user.role) !== portalOfRole(claims.role)) {
+    throw new HttpError(401, "Please sign in again", "SESSION_ENDED");
+  }
   if (!roles.includes(user.role)) throw new HttpError(403, "You do not have access to this", "FORBIDDEN");
   if (user.role !== "SUPER_ADMIN" && (!user.shopId || !user.shop?.isActive)) {
     throw new HttpError(403, "This shop is currently disabled", "SHOP_INACTIVE");
@@ -69,9 +86,9 @@ export async function requireShopUser(roles: Role[] = ["SHOP_OWNER", "STAFF"]): 
 export const requireOwner = () => requireShopUser(["SHOP_OWNER"]);
 export const requireSuperAdmin = () => requireAdmin(["SUPER_ADMIN"]);
 
-export function setAdminCookie(res: NextResponse, token: string) {
+export function setAdminCookie(res: NextResponse, portal: Portal, token: string) {
   res.cookies.set({
-    name: ADMIN_COOKIE,
+    name: PORTAL_COOKIE[portal],
     value: token,
     httpOnly: true,
     sameSite: "lax",
@@ -81,8 +98,8 @@ export function setAdminCookie(res: NextResponse, token: string) {
   });
 }
 
-export function clearAdminCookie(res: NextResponse) {
-  res.cookies.set({ name: ADMIN_COOKIE, value: "", httpOnly: true, sameSite: "lax", secure: cookieSecure(), path: "/", maxAge: 0 });
+export function clearAdminCookie(res: NextResponse, portal: Portal) {
+  res.cookies.set({ name: PORTAL_COOKIE[portal], value: "", httpOnly: true, sameSite: "lax", secure: cookieSecure(), path: "/", maxAge: 0 });
 }
 
 export async function getCustomerSession(): Promise<CustomerClaims | null> {

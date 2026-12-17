@@ -4,13 +4,14 @@ import { useI18n } from "../i18n-provider";
 import { Button, cx } from "../ui";
 
 /** Shown when the account or shop is disabled, or (reason "session") the sign-in was ended. */
-export function AccessBlocked({ reason }: { reason?: "session" }) {
+export function AccessBlocked({ reason, portal = "shop" }: { reason?: "session"; portal?: "shop" | "admin" }) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const session = reason === "session";
   async function signOut() {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    window.location.href = session ? `/login?next=${encodeURIComponent(window.location.pathname)}` : "/login";
+    const login = portal === "admin" ? "/super-admin/login" : "/login";
+    await fetch(`/api/auth/logout?portal=${portal}`, { method: "POST" }).catch(() => undefined);
+    window.location.href = session ? `${login}?next=${encodeURIComponent(window.location.pathname)}` : login;
   }
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5">

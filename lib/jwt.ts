@@ -1,12 +1,29 @@
 // Edge-safe JWT helpers (used by middleware and route handlers).
 import { SignJWT, jwtVerify } from "jose";
 
+/** Shop sign-in (owners and staff). */
 export const ADMIN_COOKIE = "sc_session";
+/** Platform admin sign-in, kept apart from the shop one so each has its own login page. */
+export const SUPER_COOKIE = "sc_admin";
 export const CUSTOMER_COOKIE = "sc_customer";
 export const ADMIN_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 export const CUSTOMER_MAX_AGE = 60 * 60 * 24 * 365; // 365 days
 
 export type Role = "SUPER_ADMIN" | "SHOP_OWNER" | "STAFF";
+
+/** Which login a session belongs to: the shop counter or the platform admin. */
+export type Portal = "shop" | "admin";
+export const PORTAL_COOKIE: Record<Portal, string> = { shop: ADMIN_COOKIE, admin: SUPER_COOKIE };
+export const PORTAL_ROLES: Record<Portal, Role[]> = { shop: ["SHOP_OWNER", "STAFF"], admin: ["SUPER_ADMIN"] };
+export const PORTAL_HOME: Record<Portal, string> = { shop: "/admin", admin: "/super-admin" };
+export const PORTAL_LOGIN: Record<Portal, string> = { shop: "/login", admin: "/super-admin/login" };
+export const portalOfRole = (role: Role): Portal => (role === "SUPER_ADMIN" ? "admin" : "shop");
+
+/** Reads a portal's cookie value and accepts it only if the role belongs to that portal. */
+export async function verifyPortalToken(portal: Portal, token: string | undefined | null): Promise<AdminClaims | null> {
+  const claims = await verifyAdminToken(token);
+  return claims && PORTAL_ROLES[portal].includes(claims.role) ? claims : null;
+}
 
 export interface AdminClaims {
   sub: string;
