@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   BarChart3,
-  Bell,
+  KeyRound,
   Check,
   ChevronDown,
   Clock,
@@ -39,11 +39,11 @@ const COPY = {
       kicker: "Loyalty cards for local shops",
       title1: "Paper stamp cards get lost.",
       title2: "StampCraft cards don't.",
-      body: "Customers scan your counter QR and collect a stamp on every visit, right on their phone. No app to install. You accept each stamp with one tap and see who your regulars are.",
+      body: "Customers scan your counter QR and collect a stamp on every visit, right on their phone. No app to install. They show a 4-digit PIN, you type it in, and the stamp lands. You see who your regulars are.",
       demo: "Try the live demo",
       talk: "WhatsApp us",
       note: "Works on any phone with a browser · English and ગુજરાતી",
-      bubbleNew: "New stamp request",
+      bubbleNew: "PIN 4821",
       bubbleDone: "Stamped ✓",
     },
     problem: {
@@ -56,17 +56,17 @@ const COPY = {
     },
     how: {
       title: "How it works",
-      sub: "Three taps. Ten seconds at the counter.",
+      sub: "Four digits. Ten seconds at the counter.",
       steps: [
         ["Scan the counter QR", "A printed standee with your shop's QR. Customers scan it with the phone camera. The first time, they confirm their number on WhatsApp."],
-        ["Tap “Claim visit stamp”", "The request appears on your counter screen instantly, with a chime and a phone alert."],
-        ["You tap Accept", "The stamp lands on their card with a little ink-press animation. Rewards unlock on their own."],
+        ["Show the 4-digit PIN", "Their card shows a PIN that changes every five minutes, so nobody can reuse an old one."],
+        ["You type it and give the stamp", "Enter the PIN on the counter keypad, add the bill amount if you like, and tap Give stamp. It lands on their card with a little ink-press animation, and rewards unlock on their own."],
       ],
     },
     demo: {
       kicker: "Try it now",
       title: "Be the customer and the shop, at the same time",
-      body: "Open the demo for Scoopy Point Ice Cream: claim a stamp on the phone, accept it at the counter, watch it land. Runs only in your browser. No sign-in, no OTP, nothing is saved anywhere else.",
+      body: "Open the demo for Scoopy Point Ice Cream: the phone shows a PIN, type it on the counter keypad, watch the stamp land. Runs only in your browser. No sign-in, no OTP, nothing is saved anywhere else.",
       open: "Open the demo full screen",
       phone: "Try as customer",
       counter: "Try as shop counter",
@@ -74,7 +74,7 @@ const COPY = {
     owners: {
       title: "Everything the shop needs",
       items: [
-        [Bell, "Live counter queue", "Requests pop up with a chime. Accept or decline in one tap, even straight from the phone notification."],
+        [KeyRound, "PIN counter keypad", "Type the customer's PIN, pick the offer, add the bill amount and give the stamp. Every counter screen updates live."],
         [Undo2, "Undo a wrong tap", "Tapped the wrong button? Undo within a minute. Owners can reverse a mistake later the same day."],
         [Users, "Know your customers", "Visits, last visit and cards completed for every customer. Export the list any time."],
         [QrCode, "QR standee designer", "Print a ready-made counter standee with your shop's colours and QR code."],
@@ -103,7 +103,7 @@ const COPY = {
         ["Do customers need to download an app?", "No. They scan the QR and it opens in the phone's browser. Nothing to install."],
         ["How long does setup take?", "Usually the same day: we create your shop, set your offer and rewards, and you print the QR standee."],
         ["What if a customer has no smartphone?", "The counter can look up their number and add a stamp directly. Counter entry is built in."],
-        ["Can someone fake stamps?", "No. Every stamp needs your tap at the counter, and each customer verifies their number once on WhatsApp."],
+        ["Can someone fake stamps?", "No. Every stamp needs the customer's current PIN typed at your counter. The PIN changes every five minutes, and each customer verifies their number once on WhatsApp."],
         ["Is my customer data safe?", "Each shop sees only its own customers. Data is kept on our servers in India-friendly hosting and never sold."],
         ["How much does it cost?", "It depends on your shop. Contact us for pricing."],
       ],
@@ -129,11 +129,11 @@ const COPY = {
       kicker: "સ્થાનિક દુકાનો માટે લોયલ્ટી કાર્ડ",
       title1: "કાગળનાં સ્ટેમ્પ કાર્ડ ખોવાઈ જાય છે.",
       title2: "StampCraft કાર્ડ નહીં.",
-      body: "ગ્રાહકો તમારા કાઉન્ટરનો QR સ્કેન કરે અને દરેક મુલાકાતે પોતાના ફોનમાં જ સ્ટેમ્પ મેળવે. કોઈ એપ ઇન્સ્ટોલ કરવાની જરૂર નથી. તમે એક ટેપમાં દરેક સ્ટેમ્પ મંજૂર કરો અને જુઓ કે તમારા નિયમિત ગ્રાહકો કોણ છે.",
+      body: "ગ્રાહકો તમારા કાઉન્ટરનો QR સ્કેન કરે અને દરેક મુલાકાતે પોતાના ફોનમાં જ સ્ટેમ્પ મેળવે. કોઈ એપ ઇન્સ્ટોલ કરવાની જરૂર નથી. તેઓ 4 અંકનો PIN બતાવે, તમે તે ટાઇપ કરો અને સ્ટેમ્પ લાગી જાય. જુઓ કે તમારા નિયમિત ગ્રાહકો કોણ છે.",
       demo: "લાઇવ ડેમો અજમાવો",
       talk: "WhatsApp કરો",
       note: "બ્રાઉઝરવાળા કોઈ પણ ફોનમાં ચાલે · English અને ગુજરાતી",
-      bubbleNew: "નવી સ્ટેમ્પ વિનંતી",
+      bubbleNew: "PIN 4821",
       bubbleDone: "સ્ટેમ્પ લાગ્યો ✓",
     },
     problem: {
@@ -146,17 +146,17 @@ const COPY = {
     },
     how: {
       title: "કેવી રીતે ચાલે છે",
-      sub: "ત્રણ ટેપ. કાઉન્ટર પર દસ સેકન્ડ.",
+      sub: "ચાર અંક. કાઉન્ટર પર દસ સેકન્ડ.",
       steps: [
         ["કાઉન્ટરનો QR સ્કેન કરો", "તમારી દુકાનના QR વાળું છાપેલું સ્ટેન્ડી. ગ્રાહકો ફોનના કેમેરાથી સ્કેન કરે. પહેલી વાર WhatsApp પર નંબર ચકાસે."],
-        ["“વિઝિટ સ્ટેમ્પ મેળવો” દબાવો", "વિનંતી તરત તમારી કાઉન્ટર સ્ક્રીન પર અવાજ અને ફોન એલર્ટ સાથે આવે."],
-        ["તમે મંજૂર કરો", "તેમના કાર્ડ પર સ્ટેમ્પ લાગે છે. ઇનામ આપોઆપ ખુલે છે."],
+        ["4 અંકનો PIN બતાવો", "તેમના કાર્ડ પર PIN દેખાય છે, જે દર પાંચ મિનિટે બદલાય છે, એટલે જૂનો PIN ફરી કામ ન આવે."],
+        ["તમે PIN ટાઇપ કરી સ્ટેમ્પ આપો", "કાઉન્ટરના કીપેડ પર PIN નાખો, જોઈએ તો બિલની રકમ ઉમેરો અને “સ્ટેમ્પ આપો” દબાવો. તેમના કાર્ડ પર સ્ટેમ્પ લાગે છે અને ઇનામ આપોઆપ ખુલે છે."],
       ],
     },
     demo: {
       kicker: "હમણાં અજમાવો",
       title: "એક સાથે ગ્રાહક અને દુકાન બંને બનો",
-      body: "Scoopy Point Ice Cream નો સાચો અનુભવ: ફોન પર સ્ટેમ્પ માંગો, કાઉન્ટર પર મંજૂર કરો, સ્ટેમ્પ લાગતો જુઓ. ફક્ત તમારા બ્રાઉઝરમાં ચાલે છે. સાઇન ઇન નહીં, OTP નહીં, બીજે ક્યાંય કંઈ સચવાતું નથી.",
+      body: "Scoopy Point Ice Cream નો સાચો અનુભવ: ફોન પર PIN દેખાય, કાઉન્ટરના કીપેડ પર ટાઇપ કરો, સ્ટેમ્પ લાગતો જુઓ. ફક્ત તમારા બ્રાઉઝરમાં ચાલે છે. સાઇન ઇન નહીં, OTP નહીં, બીજે ક્યાંય કંઈ સચવાતું નથી.",
       open: "ડેમો પૂરી સ્ક્રીનમાં ખોલો",
       phone: "ગ્રાહક તરીકે અજમાવો",
       counter: "દુકાનના કાઉન્ટર તરીકે અજમાવો",
@@ -164,7 +164,7 @@ const COPY = {
     owners: {
       title: "દુકાનને જોઈતું બધું જ",
       items: [
-        [Bell, "લાઇવ કાઉન્ટર કતાર", "વિનંતીઓ અવાજ સાથે આવે. એક ટેપમાં મંજૂર કે નામંજૂર કરો, ફોનના નોટિફિકેશનમાંથી પણ."],
+        [KeyRound, "PIN કાઉન્ટર કીપેડ", "ગ્રાહકનો PIN ટાઇપ કરો, ઑફર પસંદ કરો, બિલની રકમ ઉમેરો અને સ્ટેમ્પ આપો. દરેક કાઉન્ટર સ્ક્રીન લાઇવ અપડેટ થાય છે."],
         [Undo2, "ભૂલથી દબાયું? પાછું લો", "ખોટું બટન દબાયું? એક મિનિટમાં પાછું લો. માલિક એ જ દિવસે પછી પણ ભૂલ સુધારી શકે."],
         [Users, "તમારા ગ્રાહકોને ઓળખો", "દરેક ગ્રાહકની મુલાકાતો, છેલ્લી મુલાકાત અને પૂરાં કાર્ડ. ગમે ત્યારે યાદી ડાઉનલોડ કરો."],
         [QrCode, "QR સ્ટેન્ડી ડિઝાઇનર", "તમારી દુકાનના રંગ અને QR સાથે તૈયાર કાઉન્ટર સ્ટેન્ડી છાપો."],
@@ -193,7 +193,7 @@ const COPY = {
         ["ગ્રાહકોએ એપ ડાઉનલોડ કરવી પડે?", "ના. QR સ્કેન કરતાં જ ફોનના બ્રાઉઝરમાં ખુલે છે. કંઈ ઇન્સ્ટોલ કરવાનું નથી."],
         ["સેટઅપમાં કેટલો સમય લાગે?", "સામાન્ય રીતે એ જ દિવસે: અમે તમારી દુકાન બનાવીએ, ઑફર અને ઇનામ ગોઠવીએ, અને તમે QR સ્ટેન્ડી છાપો."],
         ["ગ્રાહક પાસે સ્માર્ટફોન ન હોય તો?", "કાઉન્ટર પરથી તેમનો નંબર શોધીને સીધો સ્ટેમ્પ આપી શકાય. કાઉન્ટર એન્ટ્રી સાથે જ છે."],
-        ["કોઈ નકલી સ્ટેમ્પ લઈ શકે?", "ના. દરેક સ્ટેમ્પ માટે કાઉન્ટર પર તમારી મંજૂરી જોઈએ, અને દરેક ગ્રાહક WhatsApp પર એક વાર નંબર ચકાસે છે."],
+        ["કોઈ નકલી સ્ટેમ્પ લઈ શકે?", "ના. દરેક સ્ટેમ્પ માટે ગ્રાહકનો હાલનો PIN તમારા કાઉન્ટર પર ટાઇપ કરવો પડે. PIN દર પાંચ મિનિટે બદલાય છે, અને દરેક ગ્રાહક WhatsApp પર એક વાર નંબર ચકાસે છે."],
         ["મારા ગ્રાહકોનો ડેટા સુરક્ષિત છે?", "દરેક દુકાન ફક્ત પોતાના ગ્રાહકો જુએ છે. ડેટા ક્યારેય વેચાતો નથી."],
         ["કિંમત કેટલી છે?", "તમારી દુકાન પર આધાર રાખે છે. કિંમત માટે સંપર્ક કરો."],
       ],
@@ -271,7 +271,7 @@ function HeroCard() {
         />
       </div>
       <div className="float-a absolute -left-6 -top-10 hidden items-center gap-2 rounded-2xl border border-line bg-card px-3 py-2 text-sm shadow-lg sm:flex">
-        <Bell className="size-4 text-accent" aria-hidden />
+        <KeyRound className="size-4 text-accent" aria-hidden />
         <span>
           <span className="font-medium">{c.bubbleNew}</span>
           <span className="block text-xs text-stone">Priya · 3/6</span>
