@@ -153,7 +153,7 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
             key={`${pin ?? "x"}-${i}`}
             aria-hidden
             className={cx(
-              "num flex h-[78px] w-[62px] items-center justify-center rounded-2xl bg-white text-[44px] font-bold leading-none text-ink shadow-[0_6px_0_rgba(0,0,0,0.12)]",
+              "num flex h-[78px] w-[62px] items-center justify-center rounded-2xl bg-white text-[44px] font-bold leading-none text-zinc-900 shadow-[0_6px_0_rgba(0,0,0,0.12)]",
               digits ? "pin-flip" : "pin-skeleton",
             )}
             style={{ animationDelay: `${i * 80}ms` }}
@@ -200,7 +200,7 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
                 {digits.map((d, i) => (
                   <span
                     key={i}
-                    className="num flex h-[30vw] max-h-40 w-[20vw] max-w-28 items-center justify-center rounded-3xl bg-white text-[18vw] font-bold text-ink shadow-[0_10px_0_rgba(0,0,0,0.15)] sm:text-8xl"
+                    className="num flex h-[30vw] max-h-40 w-[20vw] max-w-28 items-center justify-center rounded-3xl bg-white text-[18vw] font-bold text-zinc-900 shadow-[0_10px_0_rgba(0,0,0,0.15)] sm:text-8xl"
                   >
                     {d}
                   </span>

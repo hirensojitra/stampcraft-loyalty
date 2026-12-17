@@ -366,7 +366,7 @@ export function PinBoxes({ digits, shake, active, label }: { digits: string; sha
           key={i}
           className={cx(
             "num flex h-[72px] w-[58px] items-center justify-center rounded-2xl text-[40px] font-bold leading-none transition-all",
-            digits[i] ? "bg-white text-ink shadow-[0_6px_0_rgba(0,0,0,0.12)]" : "border-2 border-dashed border-white/50 bg-white/10",
+            digits[i] ? "bg-white text-zinc-900 shadow-[0_6px_0_rgba(0,0,0,0.12)]" : "border-2 border-dashed border-white/50 bg-white/10",
             i === digits.length && active && "border-white",
           )}
         >
