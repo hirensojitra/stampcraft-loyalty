@@ -197,13 +197,22 @@ export function Sheet({
   closeLabel?: string;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // Callers usually pass a new onClose on every render (e.g. () => setOpen(false)). Keep the
+  // latest one in a ref so the effect below runs only when the sheet opens; otherwise every
+  // keystroke in a field re-ran it and pulled focus back to the panel (the field blurred).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
     document.addEventListener("keydown", onKey);
-    panelRef.current?.focus();
+    // Focus the panel once on open, unless something inside (an autoFocus field) already has focus.
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
