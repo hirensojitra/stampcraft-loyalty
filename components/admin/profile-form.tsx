@@ -60,6 +60,8 @@ export function ProfileForm({
     whatsapp: initialShop.socialLinks.whatsapp ?? "",
   });
   const [billRequired, setBillRequired] = useState(initialShop.pinBillRequired);
+  const [stampsPerBill, setStampsPerBill] = useState(initialShop.stampsPerBill);
+  const [phoneStampBy, setPhoneStampBy] = useState(initialShop.phoneStampBy);
   const [lat, setLat] = useState(initialShop.lat != null ? String(initialShop.lat) : "");
   const [lng, setLng] = useState(initialShop.lng != null ? String(initialShop.lng) : "");
   const [locating, setLocating] = useState(false);
@@ -158,6 +160,8 @@ export function ProfileForm({
           openingHours: hours,
           socialLinks: links,
           pinBillRequired: billRequired,
+          stampsPerBill,
+          phoneStampBy,
           themeAccent: shop.themeAccent.toUpperCase(),
         },
       });
@@ -331,6 +335,26 @@ export function ProfileForm({
             </div>
             <Switch checked={billRequired} onChange={setBillRequired} label={t("profile.billRequired")} />
           </div>
+          <Choice
+            title={t("profile.stampsPerBill")}
+            hint={t("profile.stampsPerBillHint")}
+            value={stampsPerBill}
+            onChange={setStampsPerBill}
+            options={[
+              { value: "ONE", label: t("profile.stampsPerBill.one"), hint: t("profile.stampsPerBill.oneHint") },
+              { value: "ALL", label: t("profile.stampsPerBill.all"), hint: t("profile.stampsPerBill.allHint") },
+            ]}
+          />
+          <Choice
+            title={t("profile.phoneStampBy")}
+            hint={t("profile.phoneStampByHint")}
+            value={phoneStampBy}
+            onChange={setPhoneStampBy}
+            options={[
+              { value: "OWNER_AND_STAFF", label: t("profile.phoneStampBy.staff"), hint: t("profile.phoneStampBy.staffHint") },
+              { value: "OWNER", label: t("profile.phoneStampBy.owner"), hint: t("profile.phoneStampBy.ownerHint") },
+            ]}
+          />
         </Section>
 
         <Section title={t("profile.accent")}>
@@ -406,5 +430,59 @@ export function ProfileForm({
         </Section>
       </div>
     </div>
+  );
+}
+
+/** A two-or-more way choice shown as cards, for counter rules. */
+function Choice<V extends string>({
+  title,
+  hint,
+  value,
+  onChange,
+  options,
+}: {
+  title: string;
+  hint: string;
+  value: V;
+  onChange: (v: V) => void;
+  options: { value: V; label: string; hint: string }[];
+}) {
+  const { lang } = useI18n();
+  const gu = lang === "gu" ? "font-gu" : "";
+  return (
+    <fieldset className="rounded-xl border border-line bg-card px-4 py-3">
+      <legend className="sr-only">{title}</legend>
+      <p className={cx("text-[15px] font-medium", gu)}>{title}</p>
+      <p className={cx("text-sm text-stone", gu)}>{hint}</p>
+      <div role="radiogroup" aria-label={title} className="mt-3 grid gap-2 sm:grid-cols-2">
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(o.value)}
+              className={cx(
+                "flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
+                on ? "border-accent bg-accent/[0.07] ring-1 ring-accent" : "border-line hover:border-line-strong",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cx("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2", on ? "border-accent" : "border-line-strong")}
+              >
+                {on ? <span className="size-1.5 rounded-full bg-accent" /> : null}
+              </span>
+              <span className="min-w-0">
+                <span className={cx("block text-[15px] font-medium", gu)}>{o.label}</span>
+                <span className={cx("mt-0.5 block text-sm text-stone", gu)}>{o.hint}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }

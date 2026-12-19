@@ -18,6 +18,16 @@ enum Role {
   STAFF
 }
 
+enum StampsPerBill {
+  ONE
+  ALL
+}
+
+enum PhoneStampBy {
+  OWNER
+  OWNER_AND_STAFF
+}
+
 enum RequestType {
   STAMP
   REDEEM
@@ -78,8 +88,8 @@ enum WaMessageStatus {
 }
 
 model Shop {
-  id              String   @id @default(cuid())
-  slug            String   @unique
+  id              String        @id @default(cuid())
+  slug            String        @unique
   name            String
   nameGu          String?
   tagline         String?
@@ -88,22 +98,26 @@ model Shop {
   lat             Float?
   lng             Float?
   /// { mon: { open: "10:00", close: "21:00", closed: false }, ... }
-  openingHours    Json     @default("{}")
+  openingHours    Json          @default("{}")
   /// { googleReview, instagram, facebook, youtube, whatsapp }
-  socialLinks     Json     @default("{}")
-  cooldownHours   Int      @default(12)
+  socialLinks     Json          @default("{}")
+  cooldownHours   Int           @default(12)
   geofenceMeters  Int?
   /// Staff must enter the bill amount when giving a stamp with the customer's PIN
-  pinBillRequired Boolean @default(false)
-  themeAccent     String   @default("#C84B31")
+  pinBillRequired Boolean       @default(false)
+  /// One bill, how many cards: ONE (staff pick one card) or ALL (one PIN can stamp every ready card)
+  stampsPerBill   StampsPerBill @default(ONE)
+  /// Who may give a stamp by typing the customer's mobile number (customer without their phone)
+  phoneStampBy    PhoneStampBy  @default(OWNER_AND_STAFF)
+  themeAccent     String        @default("#C84B31")
   /// Customer card style chosen by the owner (see lib/skins.ts)
-  customerSkin    String   @default("classic")
+  customerSkin    String        @default("classic")
   /// Styles the super admin has unlocked for this shop; Classic is always included
-  allowedSkins    String[] @default(["classic"])
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
+  allowedSkins    String[]      @default(["classic"])
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
   /// Owner switch: show customers how many people earned each reward this month
-  showSocialProof Boolean  @default(true)
+  showSocialProof Boolean       @default(true)
 
   /// Set by super admin: may this shop send WhatsApp reward alerts at all?
   waRewardAlertsAllowed Boolean @default(true)

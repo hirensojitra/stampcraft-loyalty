@@ -24,6 +24,10 @@ const schema = z
     cooldownHours: z.number().int().min(0, "Cooldown cannot be negative").max(720),
     /** Staff must type the bill when giving a stamp with a PIN. */
     pinBillRequired: z.boolean(),
+    /** One bill stamps one card (ONE) or every ready card (ALL). */
+    stampsPerBill: z.enum(["ONE", "ALL"]),
+    /** Who may stamp by mobile number. */
+    phoneStampBy: z.enum(["OWNER", "OWNER_AND_STAFF"]),
     themeAccent: hexColor,
     customerSkin: z.enum(SKIN_IDS),
     showSocialProof: z.boolean(),
@@ -67,6 +71,8 @@ export const PATCH = handle(async (req: Request) => {
       socialLinks: body.socialLinks,
       cooldownHours: body.cooldownHours,
       pinBillRequired: body.pinBillRequired,
+      stampsPerBill: body.stampsPerBill,
+      phoneStampBy: body.phoneStampBy,
       themeAccent: body.themeAccent,
       customerSkin: body.customerSkin,
       showSocialProof: body.showSocialProof,

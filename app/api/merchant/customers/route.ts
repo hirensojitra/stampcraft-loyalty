@@ -2,7 +2,8 @@ import { z } from "zod";
 import { createCustomer } from "@/lib/new-customer";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
-import { requireOwner } from "@/lib/auth";
+import { requireOwner, requireShopUser } from "@/lib/auth";
+import { assertPhoneStampAllowed } from "@/lib/give-stamps";
 import { nameSchema, phoneSchema } from "@/lib/validation";
 import { customerWhere, parseFilter } from "@/lib/customers";
 
@@ -51,7 +52,9 @@ const createSchema = z.object({ name: nameSchema, phone: phoneSchema });
 
 /** Counter entry for a customer without a smartphone scan (not WhatsApp-verified). */
 export const POST = handle(async (req: Request) => {
-  const user = await requireOwner();
+  const user = await requireShopUser();
+  // Staff may add a customer at the counter when the owner lets them stamp by number.
+  await assertPhoneStampAllowed(user);
   const { name, phone } = await parseBody(req, createSchema);
   const existing = await prisma.customer.findUnique({ where: { shopId_phone: { shopId: user.shopId, phone } } });
   if (existing) throw new HttpError(409, "A customer with this number already exists", "EXISTS");

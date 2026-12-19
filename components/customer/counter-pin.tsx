@@ -12,6 +12,9 @@ interface PinView {
   expiresAt: string | null;
   nextIn: number | null;
   reason: "wait" | "full" | "off" | null;
+  /** Cards this PIN can stamp now (older servers don't send it). */
+  readyCards?: { title: string; titleGu: string | null }[];
+  stampsPerBill?: "ONE" | "ALL";
 }
 
 const PIN_SECONDS = 300;
@@ -90,7 +93,19 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
     return null;
   }
 
-  return <PinCard pin={view?.pin ?? null} expiresAt={view?.expiresAt ?? null} />;
+  const cards = view?.readyCards ?? [];
+  return (
+    <div className="flex flex-col gap-2">
+      <PinCard pin={view?.pin ?? null} expiresAt={view?.expiresAt ?? null} />
+      {view?.pin && cards.length > 1 ? (
+        <p className={cx("px-1 text-sm leading-relaxed text-stone", gu)} data-pin-cards>
+          {t(view.stampsPerBill === "ALL" ? "pin.cardsAll" : "pin.cardsOne", {
+            cards: cards.map((c) => (lang === "gu" && c.titleGu ? c.titleGu : c.title)).join(", "),
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /** The PIN itself: four tiles, a countdown ring, and a full-screen view. Also used by the demo. */

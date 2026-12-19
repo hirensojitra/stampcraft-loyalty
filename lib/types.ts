@@ -68,6 +68,10 @@ export interface PublicShop {
   geofenceMeters: number | null;
   /** Staff must type the bill when giving a stamp with a PIN. */
   pinBillRequired: boolean;
+  /** One bill stamps one card (ONE) or every ready card (ALL). */
+  stampsPerBill: "ONE" | "ALL";
+  /** Who may give stamps by mobile number. */
+  phoneStampBy: "OWNER" | "OWNER_AND_STAFF";
   /** Owner switch: show real "N customers got this" counts on the card. */
   showSocialProof: boolean;
   cooldownHours: number;
@@ -239,6 +243,10 @@ export interface ActivityItem {
   type: RequestType;
   status: RequestStatus;
   fromCounter: boolean;
+  /** How a counter stamp was given: the customer's PIN, or their mobile number (no phone with them). */
+  method: "PIN" | "PHONE" | null;
+  /** Owner skipped the stamp rules (by number). */
+  overridden: boolean;
   handledAt: string;
   customer: { name: string; phone: string };
   offerTitle: string;

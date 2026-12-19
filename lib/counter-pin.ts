@@ -5,7 +5,9 @@ import { prisma } from "./db";
 import { HttpError } from "./http";
 import { rateLimit, redis } from "./redis";
 import { toCardState } from "./serialize";
-import { cooldownRemaining, isBlockedFull, manualAward } from "./stamps";
+import { cooldownRemaining, isBlockedFull } from "./stamps";
+import type { Role } from "./jwt";
+import { checkStampRules, giveStamps } from "./give-stamps";
 
 /**
  * Counter PIN: while a customer can get a stamp, their page shows a 4-digit PIN that
@@ -86,31 +88,38 @@ export interface PinView {
   nextIn: number | null;
   /** Why there's no PIN. */
   reason: "wait" | "full" | "off" | null;
+  /** Cards this PIN can stamp right now, shown under it. */
+  readyCards: { title: string; titleGu: string | null }[];
+  /** "ALL": one visit can stamp every card listed; "ONE": the staff pick one. */
+  stampsPerBill: "ONE" | "ALL";
 }
 
 /**
  * The PIN a customer should see now: the current one while it has more than a few seconds
  * left, else a new one. No PIN when no offer can take a stamp.
  */
-export async function currentPin(shop: Pick<Shop, "id" | "stampEnabled">, customerId: string): Promise<PinView> {
+export async function currentPin(shop: Pick<Shop, "id" | "stampEnabled" | "stampsPerBill">, customerId: string): Promise<PinView> {
+  const base = { readyCards: [] as PinView["readyCards"], stampsPerBill: shop.stampsPerBill };
   if (!shop.stampEnabled) {
     await revoke(shop.id, customerId);
-    return { pin: null, expiresAt: null, nextIn: null, reason: "off" };
+    return { ...base, pin: null, expiresAt: null, nextIn: null, reason: "off" };
   }
   const statuses = await offerStatuses(shop.id, customerId);
-  if (!statuses.some((o) => o.status === "ready")) {
+  const readyCards = statuses.filter((o) => o.status === "ready").map((o) => ({ title: o.title, titleGu: o.titleGu }));
+  if (!readyCards.length) {
     await revoke(shop.id, customerId);
     const waits = statuses.filter((o) => o.status === "wait").map((o) => o.waitSeconds);
     return waits.length
-      ? { pin: null, expiresAt: null, nextIn: Math.min(...waits), reason: "wait" }
-      : { pin: null, expiresAt: null, nextIn: null, reason: statuses.length ? "full" : "off" };
+      ? { ...base, pin: null, expiresAt: null, nextIn: Math.min(...waits), reason: "wait" }
+      : { ...base, pin: null, expiresAt: null, nextIn: null, reason: statuses.length ? "full" : "off" };
   }
+  const ready = { readyCards, stampsPerBill: shop.stampsPerBill };
 
   const existing = await redis.get(custKey(shop.id, customerId));
   if (existing) {
     const current = JSON.parse(existing) as { pin: string; expiresAt: number };
     if (current.expiresAt - Date.now() > 5_000) {
-      return { pin: current.pin, expiresAt: new Date(current.expiresAt).toISOString(), nextIn: null, reason: null };
+      return { ...ready, pin: current.pin, expiresAt: new Date(current.expiresAt).toISOString(), nextIn: null, reason: null };
     }
   }
 
@@ -122,7 +131,7 @@ export async function currentPin(shop: Pick<Shop, "id" | "stampEnabled">, custom
     if (taken !== "OK") continue;
     const expiresAt = issuedAt + PIN_SECONDS * 1000;
     await redis.set(custKey(shop.id, customerId), JSON.stringify({ pin, issuedAt, expiresAt }), "EX", PIN_SECONDS);
-    return { pin, expiresAt: new Date(expiresAt).toISOString(), nextIn: null, reason: null };
+    return { ...ready, pin, expiresAt: new Date(expiresAt).toISOString(), nextIn: null, reason: null };
   }
   throw new HttpError(503, "Couldn't make a PIN right now. Try again.", "PIN_BUSY");
 }
@@ -150,27 +159,30 @@ export async function lookupPin(args: { shopId: string; userId: string; pin: str
   const customer = await resolvePin(args.shopId, args.userId, args.pin);
   const [offers, shop] = await Promise.all([
     offerStatuses(args.shopId, customer.id),
-    prisma.shop.findUniqueOrThrow({ where: { id: args.shopId }, select: { pinBillRequired: true } }),
+    prisma.shop.findUniqueOrThrow({ where: { id: args.shopId }, select: { pinBillRequired: true, stampsPerBill: true } }),
   ]);
   return {
     customer: { name: customer.name, phoneLast4: customer.phone.slice(-4), totalVisits: customer.totalVisits },
     offers,
     billRequired: shop.pinBillRequired,
+    stampsPerBill: shop.stampsPerBill,
   };
 }
 
-/** Staff confirmed: give the stamp, and retire the PIN so it can't be used again. */
-export async function stampByPin(args: { shopId: string; userId: string; pin: string; offerId: string; billAmount: number | null }) {
+/** Staff confirmed: give the stamp(s) on the chosen card(s), and retire the PIN so it can't be used again. */
+export async function stampByPin(args: {
+  shopId: string;
+  userId: string;
+  role: Role;
+  pin: string;
+  offerIds: string[];
+  billAmount: number | null;
+  key?: string | null;
+}) {
   const customer = await resolvePin(args.shopId, args.userId, args.pin);
-  const shop = await prisma.shop.findUniqueOrThrow({ where: { id: args.shopId }, select: { pinBillRequired: true, stampEnabled: true } });
-  if (!shop.stampEnabled) throw new HttpError(409, "This shop isn't giving stamps right now", "STAMPS_OFF");
-  if (shop.pinBillRequired && !args.billAmount) throw new HttpError(400, "Enter the bill amount", "BILL_REQUIRED");
-  const offer = (await offerStatuses(args.shopId, customer.id)).find((o) => o.id === args.offerId);
-  if (!offer) throw new HttpError(404, "Offer not found", "NOT_FOUND");
-  if (offer.status === "full") throw new HttpError(409, "Card is full — redeem the reward first", "CARD_FULL");
-  if (offer.status === "wait") {
-    throw new HttpError(429, "Stamp already collected recently", "COOLDOWN", { retryAfter: offer.waitSeconds });
-  }
+  const rules = { ...args, customerId: customer.id, method: "PIN" as const };
+  // Every rule first, so a refused stamp leaves the PIN working.
+  await checkStampRules(rules);
 
   // Retire the PIN first, so two quick taps (or two counters) can't both use it.
   const claimed = await redis.set(`pin:lock:${args.shopId}:${customer.id}`, "1", "EX", 10, "NX");
@@ -178,16 +190,8 @@ export async function stampByPin(args: { shopId: string; userId: string; pin: st
   try {
     await redis.set(usedKey(args.shopId, customer.id), String(Date.now()), "EX", PIN_SECONDS + GRACE_SECONDS);
     await revoke(args.shopId, customer.id);
-    const result = await manualAward({
-      shopId: args.shopId,
-      userId: args.userId,
-      customerId: customer.id,
-      offerId: args.offerId,
-      type: "STAMP",
-      billAmount: args.billAmount,
-      note: "PIN",
-    });
-    return { ...result, customerName: customer.name, offerTitle: offer.title, totalStamps: offer.totalStamps };
+    const stamps = await giveStamps(rules);
+    return { customerName: customer.name, stamps };
   } finally {
     await redis.del(`pin:lock:${args.shopId}:${customer.id}`);
   }

@@ -1,18 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Search } from "lucide-react";
+import { PhoneOff, Search } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
-import { formatPhone } from "@/lib/phone";
-import type { CardState, PublicOffer, ShopWinItem, WinItem } from "@/lib/types";
+import type { CardState, PublicOffer, ShopWinItem } from "@/lib/types";
 import { SourceBadge, spacedCode } from "./winners";
 import { useI18n } from "../i18n-provider";
-import { offerTitle } from "../stamp-card";
 import { Button, Field, Input, Notice, cx, useToast } from "../ui";
+import { announceCounterChange } from "./counter-overview";
+import { StampDoneView, StampGiver, type CounterCard, type GiveRequest, type StampsDone } from "./stamp-giver";
 
 interface LookupResult {
   phone: string;
   offers: PublicOffer[];
+  statuses: CounterCard[];
+  billRequired: boolean;
+  stampsPerBill: "ONE" | "ALL";
+  canOverride: boolean;
   customer: {
     id: string;
     name: string;
@@ -33,12 +37,26 @@ export function CounterLookup() {
   const [result, setResult] = useState<LookupResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [giving, setGiving] = useState(false);
+  const [giveError, setGiveError] = useState<string | null>(null);
+  const [done, setDone] = useState<StampsDone | null>(null);
+  const [undoing, setUndoing] = useState(false);
 
   const describe = (err: unknown) => (err instanceof ApiError ? (err.dictKey ? t(err.dictKey) : err.message) : t("err.generic"));
+
+  function clear() {
+    setResult(null);
+    setDone(null);
+    setGiveError(null);
+    setError(null);
+    setPhone("");
+  }
 
   async function find(target = phone) {
     setBusy("find");
     setError(null);
+    setGiveError(null);
+    setDone(null);
     try {
       setResult(await api<LookupResult>(`/api/merchant/customers/lookup?phone=${encodeURIComponent(target)}`));
     } catch (err) {
@@ -87,68 +105,42 @@ export function CounterLookup() {
     }
   }
 
-  async function award(offerId: string, type: "STAMP", rewardId?: string) {
+  /** Same rules as the PIN: the screen only sends the chosen cards, the bill and a one-time key. */
+  async function give(req: GiveRequest) {
     if (!result?.customer) return;
-    const key = `${offerId}:${rewardId ?? type}`;
-    setBusy(key);
-    setError(null);
+    setGiving(true);
+    setGiveError(null);
     try {
-      const res = await api<{ card: CardState; requestId: string; wins?: WinItem[] }>(`/api/merchant/customers/${result.customer.id}/award`, {
-        body: { offerId, type, rewardId: rewardId ?? null },
-      });
-      setResult((r) =>
-        r?.customer
-          ? {
-              ...r,
-              customer: {
-                ...r.customer,
-                totalVisits: r.customer.totalVisits + (type === "STAMP" ? 1 : 0),
-                cards: { ...r.customer.cards, [offerId]: res.card },
-                wins: [
-                  ...r.customer.wins,
-                  ...(res.wins ?? []).map((w) => ({ ...w, customer: { id: r.customer!.id, name: r.customer!.name, phone: r.customer!.phone }, redeemedBy: null, undoUntil: null })),
-                ],
-              },
-            }
-          : r,
-      );
-      toast(res.wins?.length ? t("lookup.stampedWon", { reward: res.wins.map((w) => w.rewardTitle).join(", ") }) : t("lookup.stamped"), "success", {
-        action: { label: t("queue.undo"), onClick: () => void undoAward(res.requestId, offerId, type) },
-        duration: 10_000,
-      });
+      const res = await api<StampsDone>(`/api/merchant/customers/${result.customer.id}/award`, { body: req });
+      setDone(res);
+      announceCounterChange();
+      if ("vibrate" in navigator) navigator.vibrate?.(30);
     } catch (err) {
-      setError(describe(err));
+      setGiveError(describe(err));
     } finally {
-      setBusy(null);
+      setGiving(false);
     }
   }
 
-  /** Takes a counter stamp or redemption back off the card. */
-  async function undoAward(requestId: string, offerId: string, type: "STAMP") {
+  async function undo() {
+    if (!done) return;
+    setUndoing(true);
     try {
-      const res = await api<{ card: CardState | null }>(`/api/merchant/requests/${requestId}/undo`, { body: {} });
-      setResult((r) =>
-        r?.customer
-          ? {
-              ...r,
-              customer: {
-                ...r.customer,
-                totalVisits: Math.max(0, r.customer.totalVisits - (type === "STAMP" ? 1 : 0)),
-                cards: res.card ? { ...r.customer.cards, [offerId]: res.card } : r.customer.cards,
-              },
-            }
-          : r,
-      );
+      for (const stamp of done.stamps) await api<{ card: CardState | null }>(`/api/merchant/requests/${stamp.requestId}/undo`, { body: {} });
       toast(t("lookup.undone"), "success");
-      if (type === "STAMP") void find(result?.phone);
+      announceCounterChange();
+      await find(result?.phone);
     } catch (err) {
       toast(describe(err), "error");
+    } finally {
+      setUndoing(false);
     }
   }
 
   return (
     <section className="ticket p-5" aria-labelledby="lookup-title">
-      <h2 id="lookup-title" className={cx("text-lg font-semibold", gu)}>
+      <h2 id="lookup-title" className={cx("flex items-center gap-2 text-lg font-semibold", gu)}>
+        <PhoneOff className="size-5 text-stone" aria-hidden />
         {t("lookup.title")}
       </h2>
       <p className={cx("mt-1 text-sm leading-relaxed text-stone", gu)}>{t("lookup.hint")}</p>
@@ -195,15 +187,31 @@ export function CounterLookup() {
 
       {result?.customer ? (
         <div className="mt-4 border-t border-line pt-4">
-          <p className="text-[17px] font-semibold">{result.customer.name}</p>
-          <p className="mt-0.5 flex items-center gap-2 text-sm text-stone">
-            <span className="num">{formatPhone(result.customer.phone)}</span>
-            {result.customer.verified ? <BadgeCheck className="size-4 text-approve" aria-label={t("queue.verified")} /> : null}
-            <span className={cx("num", gu)}>{t("queue.visits", { n: result.customer.totalVisits })}</span>
-          </p>
+          {done ? (
+            <StampDoneView done={done} undoing={undoing} onNext={clear} onUndo={() => void undo()} />
+          ) : (
+            <StampGiver
+              key={result.customer.id}
+              customer={{
+                name: result.customer.name,
+                phoneLast4: result.customer.phone.slice(-4),
+                totalVisits: result.customer.totalVisits,
+                verified: result.customer.verified,
+              }}
+              cards={result.statuses}
+              billRequired={result.billRequired}
+              stampsPerBill={result.stampsPerBill}
+              canOverride={result.canOverride}
+              confirmCustomer
+              giving={giving}
+              error={giveError}
+              onGive={(req) => void give(req)}
+              onCancel={clear}
+            />
+          )}
 
-          {result.customer.wins.length ? (
-            <div className="mt-4">
+          {result.customer.wins.length && !done ? (
+            <div className="mt-6 border-t border-line pt-4">
               <p className={cx("text-sm font-medium", gu)}>{t("lookup.readyRewards")}</p>
               <ul className="mt-2 flex flex-col gap-2">
                 {result.customer.wins.map((w) => (
@@ -223,38 +231,6 @@ export function CounterLookup() {
               </ul>
             </div>
           ) : null}
-
-          <ul className="mt-4 flex flex-col gap-4">
-            {result.offers.map((offer) => {
-              const card = result.customer!.cards[offer.id] ?? null;
-              const stamps = card?.currentStamps ?? 0;
-              const next = offer.rewards.find((r) => r.stampsRequired > stamps);
-              return (
-                <li key={offer.id} className="rounded-xl border border-line p-3.5">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className={cx("font-medium", lang === "gu" && offer.titleGu && "font-gu")}>{offerTitle(offer, lang)}</p>
-                    <p className="num text-sm text-stone">
-                      {stamps}/{offer.totalStamps}
-                    </p>
-                  </div>
-                  <div className="mt-3 flex flex-col gap-2">
-                    <Button
-                      variant="approve"
-                      block
-                      disabled={Boolean(busy)}
-                      loading={busy === `${offer.id}:STAMP`}
-                      onClick={() => void award(offer.id, "STAMP")}
-                    >
-                      <span className={gu}>{t("lookup.addStamp")}</span>
-                    </Button>
-                    {next ? (
-                      <p className={cx("text-xs text-muted", gu)}>{t("lookup.nextReward", { n: next.stampsRequired - stamps, reward: next.rewardTitle })}</p>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
         </div>
       ) : null}
     </section>

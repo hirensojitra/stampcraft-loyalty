@@ -41,12 +41,17 @@ export const GET = handle(async () => {
       type: r.type,
       status: r.status,
       fromCounter: r.fromCounter,
+      method: !r.fromCounter ? null : r.note === "PIN" ? "PIN" : r.note?.startsWith("Phone") ? "PHONE" : null,
+      overridden: Boolean(r.fromCounter && r.note?.startsWith("Phone · rules skipped")),
       handledAt: r.handledAt!.toISOString(),
       customer: { name: r.customer.name, phone: r.customer.phone },
       offerTitle: r.offer.title,
       rewardTitle: r.reward?.rewardTitle ?? null,
       billAmount: r.billAmount,
-      note: r.fromCounter && (r.note === "Counter entry" || r.note === "PIN") ? null : r.note,
+      // Counter markers become labels; an owner's reason for skipping the rules stays as the note.
+      note: !r.fromCounter || !r.note || r.note === "Counter entry" || r.note === "PIN" || r.note === "Phone"
+        ? r.fromCounter ? null : r.note
+        : r.note.replace(/^Phone · rules skipped: /, ""),
       handledBy: r.handledBy?.name ?? null,
       reversedBy: r.reversedBy?.name ?? null,
       undoUntil: undoable ? new Date(r.handledAt!.getTime() + UNDO_WINDOW_MS).toISOString() : null,

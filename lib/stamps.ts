@@ -34,6 +34,8 @@ interface Snapshot {
   v: 1;
   before: CardSnap;
   after: CardSnap;
+  /** false: this stamp shared a bill with another card's stamp and didn't count as a visit. */
+  visit?: boolean;
 }
 
 const EMPTY_CARD: CardSnap = { currentStamps: 0, completedCycles: 0, redeemedRewardIds: [] };
@@ -111,9 +113,10 @@ export function isBlockedFull(offer: OfferWithRewards, card: CardState | null): 
  */
 async function applyStamp(
   tx: Prisma.TransactionClient,
-  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string },
+  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string; countVisit?: boolean },
 ) {
   const { shop, customerId, offer, requestId } = args;
+  const countVisit = args.countVisit ?? true;
   const shopId = shop.id;
   const card = await tx.customerCard.upsert({
     where: { customerId_offerId: { customerId, offerId: offer.id } },
@@ -153,7 +156,7 @@ async function applyStamp(
   });
   await tx.customer.update({
     where: { id: customerId },
-    data: { totalVisits: { increment: 1 }, lastVisitAt: new Date() },
+    data: countVisit ? { totalVisits: { increment: 1 }, lastVisitAt: new Date() } : { lastVisitAt: new Date() },
   });
   const wins: Win[] = [];
   for (const reward of reached) {
@@ -175,7 +178,7 @@ async function applyStamp(
   const scratchCards = await grantScratchCards(tx, { shop, customerId, requestId, from, to: reachedStamps });
   return {
     card: updated,
-    snapshot: { v: 1, before, after: snap(updated) } satisfies Snapshot,
+    snapshot: { v: 1, before, after: snap(updated), ...(countVisit ? {} : { visit: false }) } satisfies Snapshot,
     wins,
     reached,
     scratchCards,
@@ -398,6 +401,10 @@ export async function manualAward(args: {
   rewardId?: string | null;
   billAmount?: number | null;
   note?: string | null;
+  /** false: a second card on the same bill (no extra visit). */
+  countVisit?: boolean;
+  /** false: the bill was already used to skip a wait, so it doesn't skip this one. */
+  billSkipsWait?: boolean;
 }) {
   const { shopId, userId, customerId, offerId, type } = args;
   const customer = await prisma.customer.findFirst({ where: { id: customerId, shopId } });
@@ -425,7 +432,13 @@ export async function manualAward(args: {
       },
     });
     if (type === "STAMP") {
-      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, { shop, customerId, offer, requestId: request.id });
+      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, {
+        shop,
+        customerId,
+        offer,
+        requestId: request.id,
+        countVisit: args.countVisit,
+      });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
       return { request, card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards };
     }
@@ -437,7 +450,7 @@ export async function manualAward(args: {
 
   let waitSeconds: number | undefined;
   if (type === "STAMP") {
-    waitSeconds = await startOfferWait(customerId, offer, shop.cooldownHours, args.billAmount);
+    waitSeconds = await startOfferWait(customerId, offer, shop.cooldownHours, args.billSkipsWait === false ? null : args.billAmount);
     scheduleUnlockAlerts({ id: result.request.id, handledAt: result.request.handledAt! }, {
       shopId,
       unlocked: result.reached,
@@ -586,10 +599,12 @@ export async function reverseRequest(args: {
         orderBy: { handledAt: "desc" },
         select: { handledAt: true },
       });
-      await tx.customer.updateMany({
-        where: { id: request.customerId, totalVisits: { gt: 0 } },
-        data: { totalVisits: { decrement: 1 } },
-      });
+      if (parseSnapshot(request.snapshot)?.visit !== false) {
+        await tx.customer.updateMany({
+          where: { id: request.customerId, totalVisits: { gt: 0 } },
+          data: { totalVisits: { decrement: 1 } },
+        });
+      }
       await tx.customer.update({ where: { id: request.customerId }, data: { lastVisitAt: latest?.handledAt ?? null } });
     }
     return written;

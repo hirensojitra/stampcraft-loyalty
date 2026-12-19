@@ -5,15 +5,31 @@ import { stampByPin } from "@/lib/counter-pin";
 
 export const runtime = "nodejs";
 
-const schema = z.object({
-  pin: z.string().regex(/^\d{4}$/, "Enter the 4-digit PIN"),
-  offerId: z.string().min(1).max(40),
-  billAmount: z.number().int().min(1).max(10_000_000).nullable().optional(),
-});
+const schema = z
+  .object({
+    pin: z.string().regex(/^\d{4}$/, "Enter the 4-digit PIN"),
+    /** The card(s) to stamp. One, unless the shop lets one bill stamp every ready card. */
+    offerIds: z.array(z.string().min(1).max(40)).min(1).max(20).optional(),
+    /** Older screens send one card. */
+    offerId: z.string().min(1).max(40).optional(),
+    billAmount: z.number().int().min(1).max(10_000_000).nullable().optional(),
+    key: z.string().min(8).max(64).nullable().optional(),
+  })
+  .refine((b) => b.offerIds?.length || b.offerId, { message: "Choose a card" });
 
-/** Gives the stamp for a customer's PIN. */
+/** Gives the stamp(s) for a customer's PIN. */
 export const POST = handle(async (req: Request) => {
   const user = await requireShopUser();
   const body = await parseBody(req, schema);
-  return json(await stampByPin({ shopId: user.shopId, userId: user.userId, pin: body.pin, offerId: body.offerId, billAmount: body.billAmount ?? null }));
+  return json(
+    await stampByPin({
+      shopId: user.shopId,
+      userId: user.userId,
+      role: user.role,
+      pin: body.pin,
+      offerIds: body.offerIds ?? [body.offerId!],
+      billAmount: body.billAmount ?? null,
+      key: body.key ?? null,
+    }),
+  );
 });

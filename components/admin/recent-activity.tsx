@@ -89,7 +89,13 @@ export function RecentActivity({ version, onChanged }: { version: number; onChan
                     <span aria-hidden>·</span>
                     <span className="truncate">{what}</span>
                     {item.billAmount != null ? <span className="num">· ₹{item.billAmount.toLocaleString("en-IN")}</span> : null}
-                    {item.fromCounter ? <span className={gu}>· {t("activity.counter")}</span> : null}
+                    {item.method === "PHONE" ? (
+                      <span className={cx("rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-[#7a4a0c]", gu)}>
+                        {t(item.overridden ? "activity.byPhoneOverride" : "activity.byPhone")}
+                      </span>
+                    ) : item.fromCounter ? (
+                      <span className={gu}>· {t(item.method === "PIN" ? "activity.byPin" : "activity.counter")}</span>
+                    ) : null}
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm">
                     <span

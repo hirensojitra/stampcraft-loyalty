@@ -1,32 +1,38 @@
 import { z } from "zod";
-import { handle, json, parseBody } from "@/lib/http";
-import { requireOwner } from "@/lib/auth";
-import { manualAward } from "@/lib/stamps";
+import { prisma } from "@/lib/db";
+import { HttpError, handle, json, parseBody } from "@/lib/http";
+import { requireShopUser } from "@/lib/auth";
+import { assertPhoneStampAllowed, giveStamps } from "@/lib/give-stamps";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
-  offerId: z.string().min(1).max(40),
-  // Rewards are handed over from Winners now; the counter only adds stamps.
-  type: z.literal("STAMP"),
-  rewardId: z.string().min(1).max(40).nullable().optional(),
-  billAmount: z.number().int().min(0).max(10_000_000).nullable().optional(),
-  note: z.string().trim().max(200).nullable().optional(),
+  /** The card(s) to stamp. One, unless the shop lets one bill stamp every ready card. */
+  offerIds: z.array(z.string().min(1).max(40)).min(1).max(20),
+  billAmount: z.number().int().min(1).max(10_000_000).nullable().optional(),
+  key: z.string().min(8).max(64).nullable().optional(),
+  /** Owner only: skip the wait and bill rules, with a reason. */
+  overrideReason: z.string().trim().max(200).nullable().optional(),
 });
 
+/** Stamp by mobile number, for a customer who came without their phone. Same rules as the PIN. */
 export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { id } = await ctx.params;
-  const user = await requireOwner();
+  const user = await requireShopUser();
+  await assertPhoneStampAllowed(user);
   const body = await parseBody(req, schema);
-  const { card, requestId, wins, scratchCards } = await manualAward({
+  const customer = await prisma.customer.findFirst({ where: { id, shopId: user.shopId }, select: { name: true } });
+  if (!customer) throw new HttpError(404, "Customer not found", "NOT_FOUND");
+  const stamps = await giveStamps({
     shopId: user.shopId,
     userId: user.userId,
+    role: user.role,
     customerId: id,
-    offerId: body.offerId,
-    type: body.type,
-    rewardId: body.rewardId ?? null,
+    offerIds: body.offerIds,
     billAmount: body.billAmount ?? null,
-    note: body.note ?? null,
+    method: "PHONE",
+    key: body.key ?? null,
+    overrideReason: body.overrideReason ?? null,
   });
-  return json({ card, requestId, wins, scratchCards });
+  return json({ customerName: customer.name, stamps });
 });
