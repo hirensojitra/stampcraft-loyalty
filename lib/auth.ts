@@ -6,7 +6,7 @@ import { HttpError } from "./http";
 import {
   ADMIN_MAX_AGE,
   CUSTOMER_COOKIE,
-  CUSTOMER_MAX_AGE,
+  customerCookie,
   PORTAL_COOKIE,
   PORTAL_ROLES,
   cookieSecure,
@@ -114,15 +114,7 @@ export async function requireCustomer(): Promise<CustomerClaims> {
 }
 
 export function setCustomerCookie(res: NextResponse, token: string) {
-  res.cookies.set({
-    name: CUSTOMER_COOKIE,
-    value: token,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: cookieSecure(),
-    path: "/",
-    maxAge: CUSTOMER_MAX_AGE,
-  });
+  res.cookies.set(customerCookie(token));
 }
 
 export function clearCustomerCookie(res: NextResponse) {

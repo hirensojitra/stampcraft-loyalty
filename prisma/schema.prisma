@@ -137,6 +137,8 @@ model Shop {
   maxOffers            Int?
   rewardImagesAllowed  Boolean   @default(true)
   welcomeStampsAllowed Boolean   @default(true)
+  /// Premium QR standee designs and sizes (free shops get the Classic design in A5/A4).
+  standeeProAllowed    Boolean   @default(false)
   standeePrintedAt     DateTime?
 
   categoryId String?
@@ -391,6 +393,8 @@ model Plan {
   welcomeStamps  Boolean  @default(true)
   scratchCard    Boolean  @default(true)
   digitalMenu    Boolean  @default(true)
+  /// Premium QR standee designs and sizes
+  standeePro     Boolean  @default(false)
   isActive       Boolean  @default(true)
   sortOrder      Int      @default(0)
   createdAt      DateTime @default(now())

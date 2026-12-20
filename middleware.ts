@@ -1,13 +1,35 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { PORTAL_COOKIE, PORTAL_HOME, PORTAL_LOGIN, verifyPortalToken, type Portal } from "@/lib/jwt";
+import {
+  CUSTOMER_COOKIE,
+  CUSTOMER_RENEW_AFTER_MS,
+  PORTAL_COOKIE,
+  PORTAL_HOME,
+  PORTAL_LOGIN,
+  customerCookie,
+  signCustomerToken,
+  verifyCustomerToken,
+  verifyPortalToken,
+  type Portal,
+} from "@/lib/jwt";
 
 // Page-level RBAC. API routes re-check roles (and DB state) in their handlers.
 // The shop counter (/admin, signs in at /login) and the platform admin (/super-admin, signs in at
 // /super-admin/login) use separate cookies, so each only sees its own sign-in.
 const OWNER_ONLY = ["/admin/offers", "/admin/customers", "/admin/profile", "/admin/staff"];
 
+/** Keeps a customer signed in: a visit to a shop page renews their cookie (at most once a day). */
+async function renewCustomer(req: NextRequest) {
+  const res = NextResponse.next();
+  const claims = await verifyCustomerToken(req.cookies.get(CUSTOMER_COOKIE)?.value);
+  if (claims && Date.now() - (claims.issuedAtMs ?? 0) > CUSTOMER_RENEW_AFTER_MS) {
+    res.cookies.set(customerCookie(await signCustomerToken({ phone: claims.phone, name: claims.name })));
+  }
+  return res;
+}
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  if (pathname.startsWith("/s/")) return renewCustomer(req);
   const claimsFor = (portal: Portal) => verifyPortalToken(portal, req.cookies.get(PORTAL_COOKIE[portal])?.value);
 
   // Build redirects from the Host / X-Forwarded-* headers: behind a reverse proxy
@@ -40,5 +62,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/super-admin/:path*", "/login"],
+  matcher: ["/admin/:path*", "/super-admin/:path*", "/login", "/s/:path*"],
 };

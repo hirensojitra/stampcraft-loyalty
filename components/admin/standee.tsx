@@ -1,209 +1,33 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Download, FileDown } from "lucide-react";
-import QRCode from "qrcode";
+import { Copy, Download, FileDown, Lock, MessageCircle, Package, Sparkles } from "lucide-react";
+import { contactWhatsApp } from "@/lib/contact";
+import {
+  BASIC_DESIGNS,
+  FREE_DESIGNS,
+  FREE_SIZES,
+  PROMO_DESIGNS,
+  PROMO_DESIGN_IDS,
+  STANDEE_PAPER,
+  isPromoDesign,
+  STANDEE_SIZES,
+  standeeLocked,
+  type StandeeDesign,
+  type StandeeSize,
+} from "@/lib/standee";
 import { useI18n } from "../i18n-provider";
 import { Button, cx, useToast } from "../ui";
+import { drawStandee } from "./standee-draw";
 
-type Paper = "A5" | "A4";
-
-// 200 dpi canvases; PDF points are 1/72 inch.
-const PAPER: Record<Paper, { w: number; h: number; ptW: number; ptH: number }> = {
-  A5: { w: 1166, h: 1654, ptW: 419.53, ptH: 595.28 },
-  A4: { w: 1654, h: 2339, ptW: 595.28, ptH: 841.89 },
+const SIZE_LABEL: Record<StandeeSize, string> = {
+  A6: "A6",
+  A5: "A5",
+  A4: "A4",
+  A3: "A3",
+  SQUARE: "1080 × 1080",
+  STICKER: "10 × 10 cm",
 };
-
-function cssFontFamily(variable: string, fallback: string): string {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
-  return value || fallback;
-}
-
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = test;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-async function drawStandee(
-  canvas: HTMLCanvasElement,
-  opts: { paper: Paper; url: string; name: string; nameGu: string | null; tagline: string | null; accent: string },
-) {
-  const { w, h } = PAPER[opts.paper];
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const s = w / 1166; // scale relative to A5 layout
-
-  const gu = cssFontFamily("--font-anek", "sans-serif");
-  const latin = cssFontFamily("--font-inter", "sans-serif");
-  await Promise.all([
-    document.fonts.load(`700 ${64 * s}px ${gu}`, "ગુજરાતી"),
-    document.fonts.load(`600 ${40 * s}px ${latin}`, "Scan"),
-  ]).catch(() => undefined);
-
-  // Paper
-  ctx.fillStyle = "#FAF8F2";
-  ctx.fillRect(0, 0, w, h);
-
-  const margin = 90 * s;
-  const inner = w - margin * 2;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-
-  // Shop name: Gujarati first, English below
-  let y = 170 * s;
-  ctx.fillStyle = "#18181B";
-  if (opts.nameGu) {
-    ctx.font = `700 ${78 * s}px ${gu}`;
-    for (const line of wrapLines(ctx, opts.nameGu, inner)) {
-      ctx.fillText(line, w / 2, y);
-      y += 92 * s;
-    }
-    ctx.font = `600 ${40 * s}px ${latin}`;
-    ctx.fillStyle = "#57534E";
-    ctx.fillText(opts.name, w / 2, y - 18 * s);
-    y += 40 * s;
-  } else {
-    ctx.font = `700 ${70 * s}px ${latin}`;
-    for (const line of wrapLines(ctx, opts.name, inner)) {
-      ctx.fillText(line, w / 2, y);
-      y += 84 * s;
-    }
-  }
-  if (opts.tagline) {
-    ctx.font = `400 ${30 * s}px ${latin}`;
-    ctx.fillStyle = "#57534E";
-    for (const line of wrapLines(ctx, opts.tagline, inner)) {
-      ctx.fillText(line, w / 2, y);
-      y += 40 * s;
-    }
-  }
-
-  // Ticket holding the QR
-  const ticketTop = y + 40 * s;
-  const ticketW = 760 * s;
-  const ticketX = (w - ticketW) / 2;
-  const qrSize = 500 * s;
-  const ticketH = qrSize + 280 * s;
-  const radius = 28 * s;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.strokeStyle = "#E7E5E0";
-  ctx.lineWidth = 3 * s;
-  ctx.beginPath();
-  ctx.roundRect(ticketX, ticketTop, ticketW, ticketH, radius);
-  ctx.fill();
-  ctx.stroke();
-
-  const qrCanvas = document.createElement("canvas");
-  await QRCode.toCanvas(qrCanvas, opts.url, {
-    width: Math.round(qrSize),
-    margin: 1,
-    errorCorrectionLevel: "M",
-    color: { dark: "#18181B", light: "#FFFFFF" },
-  });
-  const qrX = (w - qrSize) / 2;
-  const qrY = ticketTop + 48 * s;
-  ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-
-  // Perforation with side notches
-  const perfY = qrY + qrSize + 44 * s;
-  ctx.save();
-  ctx.setLineDash([14 * s, 10 * s]);
-  ctx.strokeStyle = "#D6D3CC";
-  ctx.lineWidth = 3 * s;
-  ctx.beginPath();
-  ctx.moveTo(ticketX + 40 * s, perfY);
-  ctx.lineTo(ticketX + ticketW - 40 * s, perfY);
-  ctx.stroke();
-  ctx.restore();
-  ctx.fillStyle = "#FAF8F2";
-  for (const notchX of [ticketX, ticketX + ticketW]) {
-    ctx.beginPath();
-    ctx.arc(notchX, perfY, 22 * s, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Primary instruction (Gujarati) + English
-  ctx.fillStyle = "#18181B";
-  ctx.font = `700 ${54 * s}px ${gu}`;
-  ctx.fillText("સ્કેન કરો અને સ્ટેમ્પ મેળવો", w / 2, perfY + 92 * s);
-  ctx.font = `500 ${32 * s}px ${latin}`;
-  ctx.fillStyle = "#57534E";
-  ctx.fillText("Scan to collect your loyalty stamp", w / 2, perfY + 148 * s);
-
-  // Accent seal pressed onto the ticket corner — the one bold mark on the page.
-  ctx.save();
-  ctx.translate(ticketX + ticketW - 40 * s, ticketTop + 20 * s);
-  ctx.rotate((-12 * Math.PI) / 180);
-  const sealR = 74 * s;
-  ctx.fillStyle = opts.accent;
-  ctx.beginPath();
-  ctx.arc(0, 0, sealR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.lineWidth = 4 * s;
-  ctx.setLineDash([9 * s, 7 * s]);
-  ctx.beginPath();
-  ctx.arc(0, 0, sealR * 0.78, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineWidth = 11 * s;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.moveTo(-sealR * 0.34, 0);
-  ctx.lineTo(-sealR * 0.08, sealR * 0.27);
-  ctx.lineTo(sealR * 0.38, -sealR * 0.26);
-  ctx.stroke();
-  ctx.restore();
-
-  // Steps (a real sequence, so numbered)
-  const steps: [string, string][] = [
-    ["QR કોડ સ્કેન કરો", "Scan the QR code"],
-    ["એક વાર WhatsApp પર વેરિફાય કરો", "Verify once on WhatsApp"],
-    ["કાઉન્ટર પર સ્ક્રીન બતાવો", "Show your screen at the counter"],
-  ];
-  let sy = ticketTop + ticketH + 100 * s;
-  const stepX = ticketX + 10 * s;
-  ctx.textAlign = "left";
-  steps.forEach(([g, e], i) => {
-    ctx.fillStyle = opts.accent;
-    ctx.beginPath();
-    ctx.arc(stepX + 26 * s, sy - 14 * s, 26 * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 ${28 * s}px ${latin}`;
-    ctx.textAlign = "center";
-    ctx.fillText(String(i + 1), stepX + 26 * s, sy - 4 * s);
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#18181B";
-    ctx.font = `600 ${36 * s}px ${gu}`;
-    ctx.fillText(g, stepX + 76 * s, sy - 6 * s);
-    ctx.fillStyle = "#57534E";
-    ctx.font = `400 ${26 * s}px ${latin}`;
-    ctx.fillText(e, stepX + 76 * s, sy + 32 * s);
-    sy += 100 * s;
-  });
-
-  // Footer link
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#8A847D";
-  ctx.font = `400 ${24 * s}px ${latin}`;
-  ctx.fillText(opts.url.replace(/^https?:\/\//, ""), w / 2, Math.max(h - 56 * s, sy + 10 * s));
-}
 
 export function StandeeGenerator({
   slug,
@@ -212,6 +36,7 @@ export function StandeeGenerator({
   nameGu,
   tagline,
   accent,
+  pro,
 }: {
   slug: string;
   appUrl: string | null;
@@ -219,29 +44,35 @@ export function StandeeGenerator({
   nameGu: string | null;
   tagline: string | null;
   accent: string;
+  /** The plan includes premium designs and sizes. */
+  pro: boolean;
 }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [paper, setPaper] = useState<Paper>("A5");
+  const [design, setDesign] = useState<StandeeDesign>("classic");
+  const [size, setSize] = useState<StandeeSize>("A5");
+  const locked = standeeLocked(pro, design, size);
   const [url, setUrl] = useState(appUrl ? `${appUrl.replace(/\/$/, "")}/s/${slug}` : "");
   const [busy, setBusy] = useState<"png" | "pdf" | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
 
   useEffect(() => {
     if (!appUrl) setUrl(`${window.location.origin}/s/${slug}`);
   }, [appUrl, slug]);
 
+  const content = { url, name, nameGu, tagline, accent };
   const render = useCallback(async () => {
     if (!canvasRef.current || !url) return;
-    await drawStandee(canvasRef.current, { paper, url, name, nameGu, tagline, accent });
-  }, [paper, url, name, nameGu, tagline, accent]);
+    await drawStandee(canvasRef.current, { url, name, nameGu, tagline, accent, design, size, watermark: locked ? "PRO" : null });
+  }, [url, name, nameGu, tagline, accent, design, size, locked]);
 
   useEffect(() => {
     void render();
   }, [render]);
 
-  const fileBase = `standee-${slug}-${paper}`;
+  const fileBase = `standee-${slug}-${design}-${size.toLowerCase()}`;
 
   /** Counts towards the shop's setup checklist. */
   function markPrinted() {
@@ -249,34 +80,36 @@ export function StandeeGenerator({
   }
 
   async function downloadPng() {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || locked) return;
     setBusy("png");
     try {
       await render();
       const blob = await new Promise<Blob | null>((resolve) => canvasRef.current!.toBlob(resolve, "image/png"));
       if (blob) saveBlob(blob, `${fileBase}.png`);
       markPrinted();
+      setDownloaded(true);
     } finally {
       setBusy(null);
     }
   }
 
   async function downloadPdf() {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || locked) return;
     setBusy("pdf");
     try {
       await render();
       const { PDFDocument } = await import("pdf-lib");
       const pdf = await PDFDocument.create();
-      const size = PAPER[paper];
-      const page = pdf.addPage([size.ptW, size.ptH]);
+      const paper = STANDEE_PAPER[size];
+      const page = pdf.addPage([paper.ptW, paper.ptH]);
       const pngBytes = await fetch(canvasRef.current.toDataURL("image/png")).then((r) => r.arrayBuffer());
       const img = await pdf.embedPng(pngBytes);
-      page.drawImage(img, { x: 0, y: 0, width: size.ptW, height: size.ptH });
+      page.drawImage(img, { x: 0, y: 0, width: paper.ptW, height: paper.ptH });
       pdf.setTitle(`${name} QR standee`);
       const bytes = await pdf.save();
       saveBlob(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${fileBase}.pdf`);
       markPrinted();
+      setDownloaded(true);
     } catch {
       toast(t("err.generic"), "error");
     } finally {
@@ -304,9 +137,18 @@ export function StandeeGenerator({
     }
   }
 
+  const designName = (d: StandeeDesign) =>
+    isPromoDesign(d) ? PROMO_DESIGNS[d][lang === "gu" ? "gu" : "en"] : t(`standee.design.${d}` as "standee.design.classic");
+  const unlockLink = contactWhatsApp(
+    `Hi, I want premium QR standee designs for ${name} (${slug}).`,
+  );
+  const orderLink = contactWhatsApp(
+    `Hi, I want a printed QR standee delivered for ${name} (${slug}). Design: ${designName(design)}, size: ${SIZE_LABEL[size]}.`,
+  );
+
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_260px] md:items-start">
-      <div className="flex flex-col gap-5">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_260px] xl:items-start">
+      <div className="flex min-w-0 flex-col gap-5">
         <p className={cx("text-[15px] leading-relaxed text-stone", gu)}>{t("profile.standeeHint")}</p>
 
         <div>
@@ -322,43 +164,160 @@ export function StandeeGenerator({
         </div>
 
         <fieldset>
-          <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("profile.size")}</legend>
-          <div className="flex gap-2" role="radiogroup">
-            {(["A5", "A4"] as Paper[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                role="radio"
-                aria-checked={paper === p}
-                onClick={() => setPaper(p)}
-                className={cx(
-                  "num inline-flex h-11 min-w-16 items-center justify-center rounded-full border px-4 text-sm font-medium",
-                  paper === p ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-line-strong",
-                )}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
+          <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("standee.design")}</legend>
+          {(
+            [
+              ["standee.groupSimple", BASIC_DESIGNS as readonly StandeeDesign[]],
+              ["standee.groupPromo", PROMO_DESIGN_IDS as readonly StandeeDesign[]],
+            ] as const
+          ).map(([title, list]) => (
+            <div key={title} className="mb-4 last:mb-0">
+              <p className={cx("mb-2 text-xs font-semibold uppercase tracking-wide text-stone", gu)}>{t(title)}</p>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2" role="radiogroup" aria-label={t(title)}>
+                {list.map((d) => (
+                  <DesignThumb
+                    key={d}
+                    design={d}
+                    label={designName(d)}
+                    selected={design === d}
+                    locked={!pro && !FREE_DESIGNS.includes(d)}
+                    content={content}
+                    onSelect={() => setDesign(d)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </fieldset>
 
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void downloadPdf()} loading={busy === "pdf"} disabled={Boolean(busy)}>
-            <FileDown className="size-4" aria-hidden />
-            <span className={gu}>{t("profile.downloadPdf")}</span>
-          </Button>
-          <Button variant="secondary" onClick={() => void downloadPng()} loading={busy === "png"} disabled={Boolean(busy)}>
-            <Download className="size-4" aria-hidden />
-            <span className={gu}>{t("profile.downloadPng")}</span>
-          </Button>
+        <fieldset>
+          <legend className={cx("mb-2 text-sm font-medium", gu)}>{t("profile.size")}</legend>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("profile.size")}>
+            {STANDEE_SIZES.map((p) => {
+              const lockedSize = !pro && !FREE_SIZES.includes(p);
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  role="radio"
+                  aria-checked={size === p}
+                  onClick={() => setSize(p)}
+                  title={t(`standee.size.${p}` as "standee.size.A5")}
+                  className={cx(
+                    "num inline-flex h-11 items-center justify-center gap-1.5 rounded-full border px-4 text-sm font-medium",
+                    size === p ? "border-ink bg-ink text-white" : "border-line bg-card hover:border-line-strong",
+                  )}
+                >
+                  {SIZE_LABEL[p]}
+                  {lockedSize ? <Lock className="size-3 opacity-70" aria-label="Pro" /> : null}
+                </button>
+              );
+            })}
+          </div>
+          <p className={cx("mt-2 text-xs text-stone", gu)}>{t(`standee.size.${size}` as "standee.size.A5")}</p>
+        </fieldset>
+
+        {locked ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent/[0.06] p-4">
+            <p className={cx("flex items-center gap-2 text-[15px] font-semibold", gu)}>
+              <Sparkles className="size-4 text-accent" aria-hidden />
+              {t("standee.proTitle")}
+            </p>
+            <p className={cx("text-sm text-stone", gu)}>{t("standee.proHint")}</p>
+            <a
+              href={unlockLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cx("inline-flex h-11 items-center justify-center gap-2 self-start rounded-xl bg-accent px-4 text-sm font-semibold text-accent-ink", gu)}
+            >
+              <MessageCircle className="size-4" aria-hidden />
+              {t("standee.getPro")}
+            </a>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void downloadPdf()} loading={busy === "pdf"} disabled={Boolean(busy)}>
+              <FileDown className="size-4" aria-hidden />
+              <span className={gu}>{t("profile.downloadPdf")}</span>
+            </Button>
+            <Button variant="secondary" onClick={() => void downloadPng()} loading={busy === "png"} disabled={Boolean(busy)}>
+              <Download className="size-4" aria-hidden />
+              <span className={gu}>{t("profile.downloadPng")}</span>
+            </Button>
+          </div>
+        )}
+
+        <div className={cx("flex items-start gap-3 rounded-xl border px-4 py-3", downloaded ? "border-accent/40 bg-card" : "border-line bg-paper")}>
+          <Package className="mt-0.5 size-5 shrink-0 text-stone" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className={cx("text-[15px] font-medium", gu)}>{t(downloaded ? "standee.orderAfter" : "standee.orderTitle")}</p>
+            <p className={cx("text-sm text-stone", gu)}>{t("standee.orderHint")}</p>
+            <a
+              href={orderLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cx("mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-accent underline-offset-4 hover:underline", gu)}
+            >
+              <MessageCircle className="size-4" aria-hidden />
+              {t("standee.order")}
+            </a>
+          </div>
         </div>
       </div>
 
       <canvas
         ref={canvasRef}
-        className="w-full max-w-[260px] justify-self-center rounded-md border border-line bg-paper shadow-[0_14px_30px_-22px_rgba(24,24,27,0.5)]"
+        className="w-full max-w-[260px] order-first justify-self-center rounded-md border border-line bg-paper shadow-[0_14px_30px_-22px_rgba(24,24,27,0.5)] xl:order-none xl:sticky xl:top-10"
         aria-label="QR standee preview"
       />
     </div>
+  );
+}
+
+/** A small live preview of one design, drawn with the shop's own name and colour. */
+function DesignThumb({
+  design,
+  label,
+  selected,
+  locked,
+  content,
+  onSelect,
+}: {
+  design: StandeeDesign;
+  label: string;
+  selected: boolean;
+  locked: boolean;
+  content: { url: string; name: string; nameGu: string | null; tagline: string | null; accent: string };
+  onSelect: () => void;
+}) {
+  const { lang } = useI18n();
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { url, name, nameGu, tagline, accent } = content;
+
+  useEffect(() => {
+    if (!ref.current || !url) return;
+    void drawStandee(ref.current, { url, name, nameGu, tagline, accent, design, size: "A5", scale: 0.2 });
+  }, [url, name, nameGu, tagline, accent, design]);
+
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cx(
+        "relative flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors",
+        selected ? "border-accent bg-accent/[0.07] ring-1 ring-accent" : "border-line bg-card hover:border-line-strong",
+      )}
+    >
+      <canvas ref={ref} className="aspect-[1166/1654] w-full rounded-sm border border-line/70" aria-hidden />
+      <span className={cx("w-full truncate text-center text-xs font-medium", lang === "gu" && "font-gu")}>{label}</span>
+      {locked ? (
+        <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-semibold text-white">
+          <Lock className="size-2.5" aria-hidden />
+          Pro
+        </span>
+      ) : null}
+    </button>
   );
 }

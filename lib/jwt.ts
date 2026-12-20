@@ -7,7 +7,14 @@ export const ADMIN_COOKIE = "sc_session";
 export const SUPER_COOKIE = "sc_admin";
 export const CUSTOMER_COOKIE = "sc_customer";
 export const ADMIN_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
-export const CUSTOMER_MAX_AGE = 60 * 60 * 24 * 365; // 365 days
+/**
+ * Customers stay signed in for good: the token itself has no end date, and the cookie is
+ * renewed (at most once a day) each time they open a shop page. 400 days is the longest a
+ * browser keeps a cookie, so only a customer who stays away that long verifies again.
+ */
+export const CUSTOMER_MAX_AGE = 60 * 60 * 24 * 400;
+/** How old a customer cookie gets before a visit renews it. */
+export const CUSTOMER_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export type Role = "SUPER_ADMIN" | "SHOP_OWNER" | "STAFF";
 
@@ -37,6 +44,8 @@ export interface AdminClaims {
 export interface CustomerClaims {
   phone: string;
   name: string;
+  /** When the token was issued, in ms (set when verifying). */
+  issuedAtMs?: number;
 }
 
 const DEV_FALLBACK_SECRET = "stampcraft-dev-only-secret-do-not-use-in-production-0001";
@@ -63,10 +72,10 @@ export async function signAdminToken(claims: AdminClaims): Promise<string> {
 }
 
 export async function signCustomerToken(claims: CustomerClaims): Promise<string> {
+  // No expiry claim: the sign-in lasts until the cookie is cleared (see CUSTOMER_MAX_AGE).
   return new SignJWT({ kind: "customer", phone: claims.phone, name: claims.name })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(`${CUSTOMER_MAX_AGE}s`)
     .sign(secretKey());
 }
 
@@ -98,7 +107,11 @@ export async function verifyCustomerToken(token: string | undefined | null): Pro
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     if (payload.kind !== "customer" || typeof payload.phone !== "string") return null;
     if (!/^[6-9]\d{9}$/.test(payload.phone)) return null;
-    return { phone: payload.phone, name: typeof payload.name === "string" ? payload.name : "" };
+    return {
+      phone: payload.phone,
+      name: typeof payload.name === "string" ? payload.name : "",
+      issuedAtMs: typeof payload.iat === "number" ? payload.iat * 1000 : undefined,
+    };
   } catch {
     return null;
   }
@@ -108,4 +121,9 @@ export function cookieSecure(): boolean {
   if (process.env.COOKIE_SECURE === "false") return false;
   if (process.env.COOKIE_SECURE === "true") return true;
   return process.env.NODE_ENV === "production";
+}
+
+/** Cookie settings for the customer sign-in (shared by sign-in and the daily renewal). */
+export function customerCookie(value: string) {
+  return { name: CUSTOMER_COOKIE, value, httpOnly: true, sameSite: "lax" as const, secure: cookieSecure(), path: "/", maxAge: CUSTOMER_MAX_AGE };
 }

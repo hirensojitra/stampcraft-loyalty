@@ -54,6 +54,7 @@ export function BillingSection() {
         [limits.maxStaff == null ? t("billing.staffAny") : t("billing.staff", { n: limits.maxStaff }), true],
         [t("billing.photos"), limits.rewardImages],
         [t("billing.welcome"), limits.welcomeStamps],
+        [t("billing.standeePro"), limits.standeePro],
       ]
     : [];
 

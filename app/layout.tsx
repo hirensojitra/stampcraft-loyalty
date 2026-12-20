@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Anek_Gujarati, Inter } from "next/font/google";
+import { Anek_Gujarati, Anton, Inter } from "next/font/google";
 import "./globals.css";
 import "./skins.css";
 
@@ -10,6 +10,8 @@ const anek = Anek_Gujarati({
   display: "swap",
   weight: ["400", "500", "600", "700"],
 });
+/** Tall condensed display type for the promo QR standees; fetched only when a standee is drawn. */
+const anton = Anton({ subsets: ["latin"], variable: "--font-display", display: "swap", weight: "400", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "StampCraft", template: "%s" },
@@ -30,7 +32,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${anek.variable}`}>
+    <html lang="en" className={`${inter.variable} ${anek.variable} ${anton.variable}`}>
       <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );

@@ -22,6 +22,7 @@ export interface PlanRow {
   welcomeStamps: boolean;
   scratchCard: boolean;
   digitalMenu: boolean;
+  standeePro: boolean;
   isActive: boolean;
   sortOrder: number;
   shops: number;
@@ -40,6 +41,7 @@ interface PlanForm {
   welcomeStamps: boolean;
   scratchCard: boolean;
   digitalMenu: boolean;
+  standeePro: boolean;
   sortOrder: string;
 }
 
@@ -56,6 +58,7 @@ const EMPTY: PlanForm = {
   welcomeStamps: true,
   scratchCard: true,
   digitalMenu: true,
+  standeePro: false,
   sortOrder: "0",
 };
 
@@ -95,6 +98,7 @@ export function Plans() {
             welcomeStamps: plan.welcomeStamps,
             scratchCard: plan.scratchCard,
             digitalMenu: plan.digitalMenu,
+            standeePro: plan.standeePro,
             sortOrder: String(plan.sortOrder),
           },
     );
@@ -118,6 +122,7 @@ export function Plans() {
       welcomeStamps: form.welcomeStamps,
       scratchCard: form.scratchCard,
       digitalMenu: form.digitalMenu,
+      standeePro: form.standeePro,
       sortOrder: num(form.sortOrder) ?? 0,
     };
     try {
@@ -219,6 +224,7 @@ export function Plans() {
                 ["welcomeStamps", "Welcome stamps", "Owners can give new customers free stamps."],
                 ["scratchCard", "Scratch cards", "Customers win prizes on scratch cards after a visit."],
                 ["digitalMenu", "Digital menu", "Owners can show their menu on the customer page."],
+                ["standeePro", "Premium standees", "More QR standee designs and sizes (A6, A3, square, sticker)."],
                 ["rewardAlerts", "WhatsApp reward alerts", "Customers get a WhatsApp message when a reward unlocks."],
               ] as const
             ).map(([key, label, hint]) => (
@@ -309,6 +315,7 @@ function PlanCard({ plan, onEdit, onArchive, onRestore }: { plan: PlanRow; onEdi
     ["Welcome stamps", plan.welcomeStamps],
     ["Scratch cards", plan.scratchCard],
     ["Digital menu", plan.digitalMenu],
+    ["Premium standees", plan.standeePro],
   ];
   return (
     <article className="flex flex-col rounded-[var(--radius-ticket)] border border-line bg-card p-5">

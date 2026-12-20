@@ -247,6 +247,7 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
                   shop.limits.welcomeStamps ? "welcome stamps" : "no welcome stamps",
                   shop.limits.scratchCard ? "scratch cards" : "no scratch cards",
                   shop.limits.digitalMenu ? "menu" : "no menu",
+                  shop.limits.standeePro ? "premium standees" : "basic standee",
                 ].join(" · ")}
               />
               <Row
@@ -550,6 +551,7 @@ interface LimitsForm {
   maxStaff: string;
   rewardImagesAllowed: boolean;
   welcomeStampsAllowed: boolean;
+  standeeProAllowed: boolean;
   scratchAllowed: boolean;
   menuAllowed: boolean;
   allowedSkins: SkinId[];
@@ -571,6 +573,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       maxStaff: s(shop.limits.maxStaff),
       rewardImagesAllowed: shop.limits.rewardImages,
       welcomeStampsAllowed: shop.limits.welcomeStamps,
+      standeeProAllowed: shop.limits.standeePro,
       scratchAllowed: shop.limits.scratchCard,
       menuAllowed: shop.limits.digitalMenu,
       allowedSkins: shop.allowedSkins,
@@ -599,6 +602,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       maxStaff: s(plan.maxStaff),
       rewardImagesAllowed: plan.rewardImages,
       welcomeStampsAllowed: plan.welcomeStamps,
+      standeeProAllowed: plan.standeePro,
       scratchAllowed: plan.scratchCard,
       menuAllowed: plan.digitalMenu,
       allowedSkins: plan.allowedSkins,
@@ -623,6 +627,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
           maxStaff: n(form.maxStaff),
           rewardImagesAllowed: form.rewardImagesAllowed,
           welcomeStampsAllowed: form.welcomeStampsAllowed,
+          standeeProAllowed: form.standeeProAllowed,
           scratchAllowed: form.scratchAllowed,
           menuAllowed: form.menuAllowed,
           allowedSkins: form.allowedSkins,
@@ -683,6 +688,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
               ["welcomeStampsAllowed", "Welcome stamps"],
               ["scratchAllowed", "Scratch cards"],
               ["menuAllowed", "Digital menu"],
+              ["standeeProAllowed", "Premium standees"],
               ["waRewardAlertsAllowed", "WhatsApp reward alerts"],
             ] as const
           ).map(([key, label]) => (

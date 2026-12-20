@@ -28,6 +28,7 @@ export interface SuperShopRow {
     maxOffers: number | null;
     rewardImages: boolean;
     welcomeStamps: boolean;
+    standeePro: boolean;
     scratchCard: boolean;
     digitalMenu: boolean;
   };
@@ -111,6 +112,7 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
         maxOffers: s.maxOffers,
         rewardImages: s.rewardImagesAllowed,
         welcomeStamps: s.welcomeStampsAllowed,
+        standeePro: s.standeeProAllowed,
         scratchCard: s.scratchAllowed,
         digitalMenu: s.menuAllowed,
       },

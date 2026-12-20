@@ -25,5 +25,5 @@ export default async function ProfilePage() {
       }}
     />
   );
-  return <ProfileForm initialShop={toPublicShop(shop)} appUrl={process.env.APP_URL || null} initialWhatsApp={whatsapp} modules={modules} />;
+  return <ProfileForm initialShop={toPublicShop(shop)} appUrl={process.env.APP_URL || null} initialWhatsApp={whatsapp} modules={modules} standeePro={shop.standeeProAllowed} />;
 }

@@ -14,6 +14,7 @@ export const planSchema = z.object({
   welcomeStamps: z.boolean(),
   scratchCard: z.boolean().default(true),
   digitalMenu: z.boolean().default(true),
+  standeePro: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
 });

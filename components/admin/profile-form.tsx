@@ -37,8 +37,11 @@ export function ProfileForm({
   appUrl,
   initialWhatsApp,
   modules,
+  standeePro = false,
 }: {
   modules?: React.ReactNode;
+  /** The plan includes premium QR standee designs and sizes. */
+  standeePro?: boolean;
   initialShop: PublicShop;
   appUrl: string | null;
   initialWhatsApp: OwnerWhatsAppView;
@@ -415,7 +418,7 @@ export function ProfileForm({
       </div>
 
       <div className="mt-10">
-        <Section title={t("billing.title")}>
+        <Section title={t("billing.title")} id="billing">
           <BillingSection />
         </Section>
         <Section title={t("profile.standee")} id="standee">
@@ -426,6 +429,7 @@ export function ProfileForm({
             nameGu={shop.nameGu}
             tagline={shop.tagline}
             accent={shop.themeAccent}
+            pro={standeePro}
           />
         </Section>
       </div>
