@@ -2,6 +2,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import type { LuckyDraw, LuckyDrawPrize, Prisma, Shop } from "@prisma/client";
 import { prisma } from "./db";
+import { rateLimit } from "./redis";
 import { HttpError } from "./http";
 import {
   autoArchiveAt,
@@ -222,6 +223,23 @@ function shuffle<T>(items: T[]) {
 }
 
 /**
+ * Matches shuffled tickets to the prize places, top prize first. With one win per customer a
+ * customer's later tickets are skipped. The real draw and the practice draw both use this.
+ */
+function pickWinners<T extends { customerId: string }>(prizes: LuckyDrawPrize[], tickets: T[], oneWinPerCustomer: boolean) {
+  const slots = [...prizes].sort((a, b) => a.rank - b.rank).flatMap((p) => Array.from({ length: p.quantity }, () => p));
+  const picks: { prize: LuckyDrawPrize; ticket: T }[] = [];
+  const won = new Set<string>();
+  for (const ticket of shuffle([...tickets])) {
+    if (picks.length === slots.length) break;
+    if (oneWinPerCustomer && won.has(ticket.customerId)) continue;
+    won.add(ticket.customerId);
+    picks.push({ prize: slots[picks.length]!, ticket });
+  }
+  return picks;
+}
+
+/**
  * Draws the winners, once the draw has ended: every ticket has the same chance, the top prize is
  * drawn first, and (if set) a customer wins only once. When there are fewer tickets or customers
  * than prizes, the lower prizes stay without a winner. The result is stored before anything shows
@@ -249,15 +267,7 @@ export async function runLuckyDraw(shopId: string, id: string) {
       if (!tickets.length) throw new HttpError(409, "No tickets were given in this lucky draw", "DRAW_NO_TICKETS");
       if (!prizes.length) throw new HttpError(409, "Add a prize first", "DRAW_NO_PRIZES");
 
-      const slots = prizes.flatMap((p) => Array.from({ length: p.quantity }, () => p));
-      const picks: { prize: LuckyDrawPrize; ticket: (typeof tickets)[number] }[] = [];
-      const won = new Set<string>();
-      for (const ticket of shuffle(tickets)) {
-        if (picks.length === slots.length) break;
-        if (d.oneWinPerCustomer && won.has(ticket.customerId)) continue;
-        won.add(ticket.customerId);
-        picks.push({ prize: slots[picks.length]!, ticket });
-      }
+      const picks = pickWinners(prizes, tickets, d.oneWinPerCustomer);
 
       const ids: string[] = [];
       for (const [i, pick] of picks.entries()) {
@@ -289,6 +299,91 @@ export async function runLuckyDraw(shopId: string, id: string) {
   );
   for (const winId of winIds) await announceWin("win.created", winId);
 }
+
+// ─── Practice draw ───────────────────────────────────────────────────────
+
+/** Sample tickets for a practice before any bill: in memory only. */
+const SAMPLE_TICKETS = 50;
+const PRACTICE_PER_HOUR = 20;
+
+export type PracticeCheckState = "ok" | "todo" | "warn" | "fail";
+export interface PracticeCheck {
+  key: "ended" | "tickets" | "prizes" | "target" | "people" | "billRequired";
+  state: PracticeCheckState;
+  params: Record<string, string | number>;
+}
+
+/**
+ * A rehearsal of the draw: the same winner rules and the same draw show, but nothing is saved, no
+ * win is made and no customer hears of it. Winners appear as sample customers ("name" carries the
+ * sample number), and the real draw picks again from scratch. With no tickets yet it uses sample
+ * tickets, so the owner can try the show before the draw starts.
+ */
+export async function practiceLuckyDraw(shopId: string, id: string) {
+  const d = await prisma.luckyDraw.findFirst({ where: { id, shopId }, include: { prizes: true, shop: { select: { pinBillRequired: true } } } });
+  if (!d) throw new HttpError(404, "Lucky draw not found", "NOT_FOUND");
+  if (d.drawnAt) throw new HttpError(409, "The winners were already drawn", "DRAW_DONE");
+  if (await rateLimit(`drawpractice:${shopId}`, PRACTICE_PER_HOUR, 3600)) {
+    throw new HttpError(429, "That's a lot of practice draws. Try again in a while.", "PRACTICE_TOO_MANY");
+  }
+
+  const status = luckyDrawStatus(d);
+  const ended = status === "ended";
+  const sum = (await totals([d.id])).get(d.id)!;
+  const places = d.prizes.reduce((n, p) => n + p.quantity, 0);
+  const checks: PracticeCheck[] = [
+    { key: "ended", state: ended ? "ok" : "todo", params: { date: localDay(new Date(d.endsAt.getTime() - 1)) } },
+    { key: "tickets", state: sum.tickets ? "ok" : ended ? "fail" : "todo", params: { tickets: sum.tickets, customers: sum.customers } },
+    { key: "prizes", state: places ? "ok" : "fail", params: { prizes: d.prizes.length, winners: places } },
+  ];
+  if (d.drawNeedsTarget && d.targetAmount) {
+    const reached = sum.turnover >= d.targetAmount;
+    checks.push({ key: "target", state: reached ? "ok" : ended ? "fail" : "todo", params: { turnover: sum.turnover, target: d.targetAmount } });
+  }
+  if (d.oneWinPerCustomer && places && sum.tickets && sum.customers < places) {
+    checks.push({ key: "people", state: "warn", params: { customers: sum.customers, winners: places } });
+  }
+  checks.push({ key: "billRequired", state: d.shop.pinBillRequired ? "ok" : "warn", params: {} });
+
+  const real = await prisma.luckyDrawTicket.findMany({ where: { drawId: d.id }, select: { id: true, customerId: true, number: true } });
+  const sample = real.length === 0;
+  const tickets = sample
+    ? Array.from({ length: SAMPLE_TICKETS }, (_, i) => ({ id: `sample-${i + 1}`, customerId: `sample-${i + 1}`, number: i + 1 }))
+    : real;
+  const picks = pickWinners(d.prizes, tickets, d.oneWinPerCustomer);
+
+  // Sample customer numbers: 1 for the first winner revealed, and the same number for the same person.
+  const revealOrder = (i: number) => picks.length - i;
+  const order = picks.map((p, i) => ({ ...p, revealOrder: revealOrder(i) })).sort((a, b) => a.revealOrder - b.revealOrder);
+  const sampleNo = new Map<string, number>();
+  for (const p of order) if (!sampleNo.has(p.ticket.customerId)) sampleNo.set(p.ticket.customerId, sampleNo.size + 1);
+
+  const draw = {
+    ...open(d),
+    targetAmount: d.targetAmount,
+    drawNeedsTarget: d.drawNeedsTarget,
+    oneWinPerCustomer: d.oneWinPerCustomer,
+    status: "drawn" as LuckyDrawStatus,
+    drawnAt: null,
+    archived: false,
+    autoArchiveAt: null,
+    ...sum,
+    tickets: sample ? SAMPLE_TICKETS : sum.tickets,
+    winners: order.map((p) => ({
+      prizeId: p.prize.id,
+      revealOrder: p.revealOrder,
+      name: String(sampleNo.get(p.ticket.customerId)),
+      phone: "",
+      maskedPhone: "00•••••000",
+      ticketNo: p.ticket.number,
+      claimCode: null,
+      claimed: false,
+    })),
+  } satisfies LuckyDrawAdminItem;
+  return { draw, checks, sample };
+}
+
+export type PracticeDraw = Awaited<ReturnType<typeof practiceLuckyDraw>>;
 
 /**
  * Draws a customer should see: running and upcoming ones, ended ones for a week, and drawn ones

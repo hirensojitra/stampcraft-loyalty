@@ -43,6 +43,8 @@ export interface ShowData {
   labels: ShowLabels;
   /** Latin display face for numbers and the English headline; text face covers Gujarati too. */
   fonts: { text: string; display: string; headlineIsLatin: boolean };
+  /** Set for a practice draw: stamped across every frame, so it can't pass for a real result. */
+  practice?: string | null;
 }
 
 /** One part of the show. `i` is the winner it belongs to (-1 for the opening and closing parts). */
@@ -499,6 +501,25 @@ export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: 
     }
   }
   footer(ctx, data);
+  if (data.practice) practiceMark(ctx, data, data.practice);
+}
+
+/** A band across the top and large faint words across the middle of every frame. */
+function practiceMark(ctx: CanvasRenderingContext2D, data: ShowData, text: string) {
+  ctx.save();
+  ctx.fillStyle = "rgba(220, 38, 38, 0.92)";
+  ctx.fillRect(0, 0, SHOW_W, 96);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  fitFont(ctx, text, 800, 52, data.fonts.text, SHOW_W - 80);
+  ctx.fillText(text, SHOW_W / 2, 50);
+  ctx.translate(SHOW_W / 2, SHOW_H / 2);
+  ctx.rotate(-Math.PI / 6);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+  fitFont(ctx, text, 900, 150, data.fonts.text, SHOW_H * 0.9);
+  for (const y of [-520, 0, 520]) ctx.fillText(text, 0, y);
+  ctx.restore();
 }
 
 // ---------- sound ----------

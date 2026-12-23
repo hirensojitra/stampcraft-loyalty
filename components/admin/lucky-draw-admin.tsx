@@ -2,12 +2,32 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarRange, Camera, Clapperboard, Pencil, Plus, Square, Ticket, Trash2, Trophy, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  CalendarRange,
+  Camera,
+  Check,
+  Circle,
+  Clapperboard,
+  FlaskConical,
+  Pencil,
+  Play,
+  Plus,
+  Square,
+  Ticket,
+  Trash2,
+  Trophy,
+  X,
+} from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatINR } from "@/lib/billing-shared";
 import { formatPhone } from "@/lib/phone";
 import { MAX_PRIZES, MAX_WINNERS, cashTotal, prizeText, winnerCount } from "@/lib/lucky-draw-input";
-import type { LuckyDrawAdminItem } from "@/lib/lucky-draw";
+import type { LuckyDrawAdminItem, PracticeCheck, PracticeDraw } from "@/lib/lucky-draw";
 import { useI18n } from "../i18n-provider";
 import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
 import { useCroppedUpload } from "./image-crop";
@@ -79,6 +99,10 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
   const [error, setError] = useState<string | null>(null);
   /** The draw whose show is open, and whether it was just drawn (a live show) or is a replay. */
   const [show, setShow] = useState<{ id: string; live: boolean } | null>(null);
+  /** A practice draw: its ready check, then its show. Nothing of it is saved. */
+  const [practice, setPractice] = useState<PracticeDraw | null>(null);
+  const [practiceShow, setPracticeShow] = useState(false);
+  const [practicing, setPracticing] = useState<string | null>(null);
   const crop = useCroppedUpload("reward");
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRow = useRef(0);
@@ -172,6 +196,39 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
     if (!window.confirm(t("draw.drawConfirm", { n: c.tickets, w: winnerCount(c.prizes) }))) return;
     const ok = await call(() => api<List>(`/api/merchant/lucky-draws/${c.id}/draw`, { method: "POST" }));
     if (ok) setShow({ id: c.id, live: true });
+  }
+
+  async function startPractice(c: LuckyDrawAdminItem) {
+    setPracticing(c.id);
+    try {
+      setPractice(await api<PracticeDraw>(`/api/merchant/lucky-draws/${c.id}/practice`, { method: "POST" }));
+    } catch (err) {
+      toast(err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic"), "error");
+    } finally {
+      setPracticing(null);
+    }
+  }
+
+  /** One line of the ready check, in the owner's words. */
+  function checkText(c: PracticeCheck) {
+    const p = c.params;
+    switch (c.key) {
+      case "ended":
+        return c.state === "ok" ? t("draw.practice.endedOk") : t("draw.practice.endsOn", { date: showDay(String(p.date), lang) });
+      case "tickets":
+        return c.state === "ok" ? t("draw.practice.ticketsOk", { tickets: p.tickets, customers: p.customers }) : t("draw.practice.ticketsNone");
+      case "prizes":
+        return c.state === "ok" ? t("draw.practice.prizesOk", { prizes: p.prizes, winners: p.winners }) : t("draw.practice.prizesNone");
+      case "target":
+        return t(c.state === "ok" ? "draw.practice.targetOk" : "draw.practice.targetShort", {
+          turnover: formatINR(Number(p.turnover)),
+          target: formatINR(Number(p.target)),
+        });
+      case "people":
+        return t("draw.practice.people", { customers: p.customers, winners: p.winners });
+      case "billRequired":
+        return c.state === "ok" ? t("draw.practice.billOk") : t("draw.practice.billOff");
+    }
   }
 
   function setPrize(i: number, patch: Partial<PrizeDraft>) {
@@ -390,6 +447,12 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
                       <span className={gu}>{t("draw.showReel")}</span>
                     </Button>
                   ) : null}
+                  {c.status !== "drawn" && !c.archived ? (
+                    <Button variant="secondary" disabled={busy || practicing !== null} loading={practicing === c.id} onClick={() => void startPractice(c)}>
+                      <FlaskConical className="size-4" aria-hidden />
+                      <span className={gu}>{t("draw.practice.button")}</span>
+                    </Button>
+                  ) : null}
                   {c.status !== "drawn" ? (
                     <Button variant="secondary" disabled={busy} onClick={() => edit(c)}>
                       <Pencil className="size-4" aria-hidden />
@@ -456,6 +519,53 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
       )}
 
       {showing ? <DrawShow draw={showing} shop={shop} live={show!.live} onClose={() => setShow(null)} /> : null}
+      {practice && practiceShow ? <DrawShow draw={practice.draw} shop={shop} live={false} practice onClose={() => setPracticeShow(false)} /> : null}
+
+      <Sheet open={practice !== null && !practiceShow} onClose={() => setPractice(null)} title={t("draw.practice.title")} closeLabel={t("common.close")}>
+        {practice ? (
+          <div className="flex flex-col gap-4 pb-1">
+            <p className={cx("text-[15px] leading-relaxed text-stone", gu)}>{t("draw.practice.intro")}</p>
+            <div>
+              <p className={cx("mb-2 text-sm font-semibold", gu)}>{t("draw.practice.checkTitle")}</p>
+              <ul className="flex flex-col gap-2" data-practice-checks>
+                {practice.checks.map((c) => (
+                  <li key={c.key} className="flex items-start gap-2.5 text-[15px]" data-check={c.key} data-state={c.state}>
+                    <span
+                      className={cx(
+                        "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full",
+                        c.state === "ok" && "bg-approve-soft text-approve",
+                        c.state === "todo" && "bg-black/[0.06] text-stone",
+                        c.state === "warn" && "bg-amber-100 text-amber-700",
+                        c.state === "fail" && "bg-decline-soft text-decline",
+                      )}
+                      aria-hidden
+                    >
+                      {c.state === "ok" ? (
+                        <Check className="size-3.5" strokeWidth={3} />
+                      ) : c.state === "todo" ? (
+                        <Circle className="size-2.5" />
+                      ) : c.state === "warn" ? (
+                        <AlertTriangle className="size-3" />
+                      ) : (
+                        <X className="size-3.5" strokeWidth={3} />
+                      )}
+                    </span>
+                    <span className={cx("leading-snug", gu)}>{checkText(c)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {practice.sample ? <Notice className={gu}>{t("draw.practice.sampleTickets")}</Notice> : null}
+            <Notice tone="warn" className={gu}>
+              {t("draw.practice.notReal")}
+            </Notice>
+            <Button block variant="accent" disabled={!practice.draw.winners.length} onClick={() => setPracticeShow(true)}>
+              <Play className="size-4" aria-hidden />
+              <span className={gu}>{t("draw.practice.start")}</span>
+            </Button>
+          </div>
+        ) : null}
+      </Sheet>
 
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
       <Sheet open={draft !== null} onClose={() => setDraft(null)} title={draft?.id ? t("draw.edit") : t("draw.new")} closeLabel={t("common.close")}>

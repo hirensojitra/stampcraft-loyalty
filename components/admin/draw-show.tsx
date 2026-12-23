@@ -49,7 +49,20 @@ const showDay = (d: string, lang: string) =>
  * and records the same show as a 9:16 reel to download or share. The winners come from the server;
  * the show only reveals them.
  */
-export function DrawShow({ draw, shop, live, onClose }: { draw: LuckyDrawAdminItem; shop: DrawShowShop; live: boolean; onClose: () => void }) {
+export function DrawShow({
+  draw,
+  shop,
+  live,
+  practice = false,
+  onClose,
+}: {
+  draw: LuckyDrawAdminItem;
+  shop: DrawShowShop;
+  live: boolean;
+  /** A practice draw: sample winners (their "name" is the sample number) and a practice mark. */
+  practice?: boolean;
+  onClose: () => void;
+}) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const boxRef = useRef<HTMLDivElement>(null);
@@ -93,7 +106,7 @@ export function DrawShow({ draw, shop, live, onClose }: { draw: LuckyDrawAdminIt
                   total: same.length,
                 })
               : null,
-          name: w.name.trim().split(/\s+/)[0] ?? "",
+          name: practice ? t("draw.practice.name", { n: w.name }) : (w.name.trim().split(/\s+/)[0] ?? ""),
           phone: w.maskedPhone,
           ticketNo: w.ticketNo,
         };
@@ -121,12 +134,13 @@ export function DrawShow({ draw, shop, live, onClose }: { draw: LuckyDrawAdminIt
           thanks: t("draw.show.thanks"),
         },
         fonts: { text, display, headlineIsLatin: lang !== "gu" },
+        practice: practice ? t("draw.practice.mark") : null,
       });
     })();
     return () => {
       alive = false;
     };
-  }, [draw, shop, lang, t]);
+  }, [draw, shop, lang, t, practice]);
 
   const paint = useCallback(
     (time: number) => {
@@ -188,7 +202,7 @@ export function DrawShow({ draw, shop, live, onClose }: { draw: LuckyDrawAdminIt
       };
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: format.mime.split(";")[0] });
-        const file = new File([blob], `lucky-draw-${shop.slug}.${format.ext}`, {
+        const file = new File([blob], `${practice ? "practice-" : ""}lucky-draw-${shop.slug}.${format.ext}`, {
           type: blob.type,
         });
         setClip((old) => {
@@ -239,7 +253,7 @@ export function DrawShow({ draw, shop, live, onClose }: { draw: LuckyDrawAdminIt
       aria-label={t("draw.show.title")}
     >
       <div className="flex w-full max-w-3xl items-center justify-between gap-2 px-4 pt-3">
-        <p className={cx("truncate text-sm text-white/70", gu)}>{live ? t("draw.show.liveHint") : t("draw.show.title")}</p>
+        <p className={cx("line-clamp-2 min-w-0 text-sm leading-snug text-white/70", gu)}>{practice ? t("draw.practice.showHint") : live ? t("draw.show.liveHint") : t("draw.show.title")}</p>
         <div className="flex gap-1">
           <button
             type="button"
