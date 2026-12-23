@@ -248,12 +248,13 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
                   shop.limits.welcomeStamps ? "welcome stamps" : "no welcome stamps",
                   shop.limits.scratchCard ? "scratch cards" : "no scratch cards",
                   shop.limits.digitalMenu ? "menu" : "no menu",
+                  shop.limits.luckyDraw ? "lucky draws" : "no lucky draws",
                   shop.limits.standeePro ? "premium standees" : "basic standee",
                 ].join(" · ")}
               />
               <Row
                 label="Customer page"
-                value={[shop.modules.stamp && "Stamp card", shop.modules.scratch && "Scratch card", shop.modules.menu && "Menu"].filter(Boolean).join(", ") || "Nothing switched on"}
+                value={[shop.modules.stamp && "Stamp card", shop.modules.scratch && "Scratch card", shop.modules.menu && "Menu", shop.modules.luckyDraw && "Lucky draw"].filter(Boolean).join(", ") || "Nothing switched on"}
               />
               <Row label="Card styles" value={shop.allowedSkins.map((s) => SKINS[s].name).join(", ")} />
               <Row
@@ -575,6 +576,7 @@ interface LimitsForm {
   standeeProAllowed: boolean;
   scratchAllowed: boolean;
   menuAllowed: boolean;
+  luckyDrawAllowed: boolean;
   allowedSkins: SkinId[];
   waRewardAlertsAllowed: boolean;
   waMonthlyLimit: string;
@@ -597,6 +599,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       standeeProAllowed: shop.limits.standeePro,
       scratchAllowed: shop.limits.scratchCard,
       menuAllowed: shop.limits.digitalMenu,
+      luckyDrawAllowed: shop.limits.luckyDraw,
       allowedSkins: shop.allowedSkins,
       waRewardAlertsAllowed: shop.whatsapp.rewardAlertsAllowed,
       waMonthlyLimit: s(shop.whatsapp.monthlyLimit),
@@ -626,6 +629,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
       standeeProAllowed: plan.standeePro,
       scratchAllowed: plan.scratchCard,
       menuAllowed: plan.digitalMenu,
+      luckyDrawAllowed: plan.luckyDraw,
       allowedSkins: plan.allowedSkins,
       waRewardAlertsAllowed: plan.rewardAlerts,
       waMonthlyLimit: s(plan.waMonthlyLimit),
@@ -651,6 +655,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
           standeeProAllowed: form.standeeProAllowed,
           scratchAllowed: form.scratchAllowed,
           menuAllowed: form.menuAllowed,
+          luckyDrawAllowed: form.luckyDrawAllowed,
           allowedSkins: form.allowedSkins,
           waRewardAlertsAllowed: form.waRewardAlertsAllowed,
           waMonthlyLimit: form.waRewardAlertsAllowed ? n(form.waMonthlyLimit) : shop.whatsapp.monthlyLimit,
@@ -709,6 +714,7 @@ function PlanSheet({ open, onClose, shop, plans, onSaved }: { open: boolean; onC
               ["welcomeStampsAllowed", "Welcome stamps"],
               ["scratchAllowed", "Scratch cards"],
               ["menuAllowed", "Digital menu"],
+              ["luckyDrawAllowed", "Lucky draws"],
               ["standeeProAllowed", "Premium standees"],
               ["waRewardAlertsAllowed", "WhatsApp reward alerts"],
             ] as const

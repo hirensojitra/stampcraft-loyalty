@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Lock, Sparkles, Stamp, UtensilsCrossed } from "lucide-react";
+import { Lock, Sparkles, Stamp, Tickets, UtensilsCrossed } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import type { DictKey } from "@/lib/i18n";
 import { useI18n } from "../i18n-provider";
@@ -12,8 +12,10 @@ export interface ModuleState {
   stampEnabled: boolean;
   scratchEnabled: boolean;
   menuEnabled: boolean;
+  luckyDrawEnabled: boolean;
   scratchAllowed: boolean;
   menuAllowed: boolean;
+  luckyDrawAllowed: boolean;
   winExpiryDays: number | null;
 }
 
@@ -41,9 +43,10 @@ export function ModuleSwitches({ initial }: { initial: ModuleState }) {
     }
   }
 
-  const rows: { key: "stampEnabled" | "scratchEnabled" | "menuEnabled"; icon: typeof Stamp; allowed: boolean; href: string }[] = [
+  const rows: { key: "stampEnabled" | "scratchEnabled" | "menuEnabled" | "luckyDrawEnabled"; icon: typeof Stamp; allowed: boolean; href: string }[] = [
     { key: "stampEnabled", icon: Stamp, allowed: true, href: "/admin/offers" },
     { key: "scratchEnabled", icon: Sparkles, allowed: state.scratchAllowed, href: "/admin/scratch" },
+    { key: "luckyDrawEnabled", icon: Tickets, allowed: state.luckyDrawAllowed, href: "/admin/lucky-draw" },
     { key: "menuEnabled", icon: UtensilsCrossed, allowed: state.menuAllowed, href: "/admin/menu" },
   ];
 
@@ -83,6 +86,7 @@ export function ModuleSwitches({ initial }: { initial: ModuleState }) {
           </div>
         ))}
         {state.scratchEnabled && !state.stampEnabled ? <Notice tone="warn" className={gu}>{t("modules.scratchNeedsStamp")}</Notice> : null}
+        {state.luckyDrawEnabled && !state.stampEnabled ? <Notice tone="warn" className={gu}>{t("modules.luckyDrawNeedsStamp")}</Notice> : null}
 
         <form
           className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-card px-4 py-3"

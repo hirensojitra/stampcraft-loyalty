@@ -78,10 +78,10 @@ export interface PublicShop {
   /** Business category badge, or null. */
   category: { name: string; nameGu: string | null; icon: string | null } | null;
   /** Modules switched on for customers (and allowed by the plan). */
-  modules: { stamp: boolean; scratch: boolean; menu: boolean };
+  modules: { stamp: boolean; scratch: boolean; menu: boolean; luckyDraw: boolean };
 }
 
-export type WinSourceName = "STAMP_CARD" | "SCRATCH_CARD";
+export type WinSourceName = "STAMP_CARD" | "SCRATCH_CARD" | "LUCKY_DRAW";
 export type WinStatusName = "PENDING" | "REDEEMED" | "EXPIRED" | "CANCELLED";
 
 /** A reward won from a stamp card or a scratch card. */
@@ -130,6 +130,35 @@ export interface ScratchResult {
   prizeTitle: string | null;
   prizeImageUrl: string | null;
   win: WinItem | null;
+}
+
+/** Lucky-draw tickets one stamp gave, per draw (numbers first..last). */
+export interface DrawTicketsGiven {
+  drawId: string;
+  title: string;
+  titleGu: string | null;
+  first: number;
+  last: number;
+}
+
+/** A lucky draw as customers see it. The shop's turnover and target are never included. */
+export interface PublicLuckyDraw {
+  id: string;
+  title: string;
+  titleGu: string | null;
+  startDate: string;
+  endDate: string;
+  startsAt: string;
+  endsAt: string;
+  minBill: number;
+  perAmount: number | null;
+  maxTicketsPerBill: number;
+  prize: string;
+  prizeGu: string | null;
+  status: "upcoming" | "running" | "ended" | "drawn";
+  /** This customer's ticket numbers, lowest first. */
+  myTickets: number[];
+  winner: { firstName: string; ticketNo: number; mine: boolean } | null;
 }
 
 export type DietName = "VEG" | "NONVEG" | "EGG";
@@ -188,6 +217,8 @@ export interface CustomerView {
   wins: WinItem[];
   /** Scratch cards waiting to be scratched. */
   scratchCards: ScratchCardItem[];
+  /** Lucky draws to show (running, upcoming, or ended in the last week). */
+  luckyDraws: PublicLuckyDraw[];
   /** Recent winners at this shop, when the shop shows social proof. */
   winners: PublicWinner[];
   /** How customers get scratch cards here, when scratch cards are on. */
@@ -231,6 +262,8 @@ export type RealtimeEvent =
       wins?: WinItem[];
       /** Scratch cards this stamp gave. */
       scratchCards?: number;
+      /** Lucky-draw tickets this stamp's bill gave. */
+      drawTickets?: DrawTicketsGiven[];
       /** Seconds until the next stamp on this offer (0: no wait, e.g. a big bill). */
       waitSeconds?: number;
     }

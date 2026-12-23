@@ -65,6 +65,7 @@ const schema = z
     standeeProAllowed: z.boolean(),
     scratchAllowed: z.boolean(),
     menuAllowed: z.boolean(),
+    luckyDrawAllowed: z.boolean(),
     categoryId: z.string().min(1, "Choose a business category").max(40),
   })
   .partial();
@@ -92,6 +93,7 @@ const LABEL: Record<string, string> = {
   standeeProAllowed: "premium standees",
   scratchAllowed: "scratch cards",
   menuAllowed: "digital menu",
+  luckyDrawAllowed: "lucky draws",
   categoryId: "category",
 };
 
@@ -141,6 +143,7 @@ export const PATCH = handle(async (req: Request, ctx: { params: Promise<{ id: st
       standeeProAllowed: body.standeeProAllowed,
       scratchAllowed: body.scratchAllowed,
       menuAllowed: body.menuAllowed,
+      luckyDrawAllowed: body.luckyDrawAllowed,
       categoryId: body.categoryId,
     },
   });

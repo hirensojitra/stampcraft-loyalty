@@ -63,6 +63,7 @@ export function planFeatures(plan: Plan, currentSkin: string): Prisma.ShopUpdate
     welcomeStampsAllowed: plan.welcomeStamps,
     scratchAllowed: plan.scratchCard,
     menuAllowed: plan.digitalMenu,
+    luckyDrawAllowed: plan.luckyDraw,
     standeeProAllowed: plan.standeePro,
   };
 }

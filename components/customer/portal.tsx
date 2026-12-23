@@ -13,6 +13,8 @@ import { Button, Notice, Sheet, cx, useMounted, useNow, useToast } from "../ui";
 import { ShopFooter } from "./shop-footer";
 import { NameForm, VerifyForm } from "./verify-form";
 import { ConfettiBurst, HomeScreenTip, JoinPitch } from "./card-extras";
+import { LuckyDrawTab, LuckyDrawTeaser } from "./lucky-draw";
+import { ticketRange } from "@/lib/lucky-draw-input";
 import { MenuView, ScratchTab, TabBar, WinCelebration, WinnersTab, shopTabs, type TabId } from "./modules";
 import { categoryIcon } from "@/lib/categories";
 import { CounterPin } from "./counter-pin";
@@ -169,12 +171,16 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       if ("vibrate" in navigator) navigator.vibrate?.(unlocked ? [40, 60, 40, 60, 160] : [30, 40, 60]);
       if (unlocked) {
         setTimeout(() => setCelebrate(unlocked), 650);
+      } else if (event.drawTickets?.length) {
+        const given = event.drawTickets;
+        const n = given.reduce((sum, g) => sum + g.last - g.first + 1, 0);
+        toast(given.length === 1 ? t("draw.c.got", { n, range: ticketRange(given[0].first, given[0].last) }) : t("draw.c.gotMany", { n }), "success");
       } else if (event.scratchCards) {
         toast(t("scratch.gotOne"), "success");
       } else {
         toast(t("card.approved"), "success");
       }
-      if (event.scratchCards) void refresh();
+      if (event.scratchCards || event.drawTickets?.length) void refresh();
       if (!unlocked && view.askReview && shop.socialLinks.googleReview) {
         setView((v) => ({ ...v, askReview: false }));
         recordReview("asked");
@@ -267,6 +273,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
             </>
           ) : activeTab === "winners" ? (
             <WinnersTab wins={view.wins} winners={view.winners} />
+          ) : activeTab === "luckyDraw" ? (
+            <LuckyDrawTab draws={view.luckyDraws} />
           ) : activeTab === "scratch" ? (
             <ScratchTab
               slug={shop.slug}
@@ -290,6 +298,7 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
               </div>
 
               <HomeScreenTip slug={shop.slug} show={view.customer!.totalVisits >= 1} />
+              {tabs.includes("luckyDraw") ? <LuckyDrawTeaser draws={view.luckyDraws} onOpen={() => setTab("luckyDraw")} /> : null}
 
               {view.offers.length === 0 ? (
                 <Notice className={gu}>{t("card.noOffers")}</Notice>

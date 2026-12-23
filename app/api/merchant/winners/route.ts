@@ -17,7 +17,7 @@ export const GET = handle(async (req: Request) => {
   await expireWins({ shopId: user.shopId });
 
   const where: Prisma.WinWhereInput = { shopId: user.shopId, status: { not: "CANCELLED" } };
-  if (source === "STAMP_CARD" || source === "SCRATCH_CARD") where.source = source;
+  if (source === "STAMP_CARD" || source === "SCRATCH_CARD" || source === "LUCKY_DRAW") where.source = source;
   if (status === "PENDING" || status === "REDEEMED" || status === "EXPIRED") where.status = status;
   if (q) {
     const digits = q.replace(/\D/g, "");

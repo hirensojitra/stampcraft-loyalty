@@ -8,9 +8,10 @@ import { channels, publish } from "./realtime";
 import { sendRewardAlert } from "./whatsapp";
 import { queueInclude, toCardState, toQueueItem } from "./serialize";
 import { grantScratchCards } from "./scratch";
+import { recordDrawBill, removeDrawBills } from "./lucky-draw";
 import { announceWin, createWin, toWinItem } from "./wins";
 import { offerRule, skipsWait } from "./stamp-rules";
-import type { CardState, RequestType } from "./types";
+import type { CardState, DrawTicketsGiven, RequestType } from "./types";
 
 export const PENDING_TTL_MS = 10 * 60 * 1000;
 /**
@@ -113,7 +114,7 @@ export function isBlockedFull(offer: OfferWithRewards, card: CardState | null): 
  */
 async function applyStamp(
   tx: Prisma.TransactionClient,
-  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string; countVisit?: boolean },
+  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string; countVisit?: boolean; billAmount?: number | null },
 ) {
   const { shop, customerId, offer, requestId } = args;
   const countVisit = args.countVisit ?? true;
@@ -176,12 +177,14 @@ async function applyStamp(
     );
   }
   const scratchCards = await grantScratchCards(tx, { shop, customerId, requestId, from, to: reachedStamps });
+  const drawTickets = await recordDrawBill(tx, { shop, customerId, requestId, billAmount: args.billAmount });
   return {
     card: updated,
     snapshot: { v: 1, before, after: snap(updated), ...(countVisit ? {} : { visit: false }) } satisfies Snapshot,
     wins,
     reached,
     scratchCards,
+    drawTickets,
   };
 }
 
@@ -343,14 +346,15 @@ export async function handleRequest(args: {
     if (claimed.count === 0) throw new HttpError(409, "This request was already handled", "ALREADY_HANDLED");
 
     if (request.type === "STAMP") {
-      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, {
+      const { card, snapshot, wins, reached, scratchCards, drawTickets } = await applyStamp(tx, {
         shop: request.shop,
         customerId: request.customerId,
         offer: request.offer,
         requestId: request.id,
+        billAmount: handledData.billAmount,
       });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-      return { card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards };
+      return { card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards, drawTickets };
     }
     if (!request.rewardId) throw new HttpError(409, "Reward missing on request", "REWARD_LOCKED");
     const { card, reward, snapshot } = await applyRedeem(tx, {
@@ -359,7 +363,7 @@ export async function handleRequest(args: {
       rewardId: request.rewardId,
     });
     await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-    return { card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
+    return { card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0, drawTickets: [] as DrawTicketsGiven[] };
   });
 
   let waitSeconds: number | undefined;
@@ -383,6 +387,7 @@ export async function handleRequest(args: {
     rewardTitle: result.rewardTitle,
     wins: result.wins.map(toWinItem),
     scratchCards: result.scratchCards,
+    drawTickets: result.drawTickets,
     waitSeconds,
   };
   await publish(channels.shop(shopId), event);
@@ -432,20 +437,21 @@ export async function manualAward(args: {
       },
     });
     if (type === "STAMP") {
-      const { card, snapshot, wins, reached, scratchCards } = await applyStamp(tx, {
+      const { card, snapshot, wins, reached, scratchCards, drawTickets } = await applyStamp(tx, {
         shop,
         customerId,
         offer,
         requestId: request.id,
         countVisit: args.countVisit,
+        billAmount: args.billAmount,
       });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-      return { request, card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards };
+      return { request, card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards, drawTickets };
     }
     if (!args.rewardId) throw new HttpError(400, "Choose a reward to redeem", "VALIDATION");
     const { card, reward, snapshot } = await applyRedeem(tx, { customerId, offer, rewardId: args.rewardId });
     await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
-    return { request, card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0 };
+    return { request, card, rewardTitle: reward.rewardTitle, wins: [] as Win[], reached: [] as OfferReward[], scratchCards: 0, drawTickets: [] as DrawTicketsGiven[] };
   });
 
   let waitSeconds: number | undefined;
@@ -473,11 +479,18 @@ export async function manualAward(args: {
     rewardTitle: result.rewardTitle,
     wins: result.wins.map(toWinItem),
     scratchCards: result.scratchCards,
+    drawTickets: result.drawTickets,
     waitSeconds,
   };
   // The shop's other counter screens refresh their list too.
   await Promise.all([publish(channels.customer(customer.phone), event), publish(channels.shop(shopId), event)]);
-  return { card: cardState, requestId: result.request.id, wins: result.wins.map(toWinItem), scratchCards: result.scratchCards };
+  return {
+    card: cardState,
+    requestId: result.request.id,
+    wins: result.wins.map(toWinItem),
+    scratchCards: result.scratchCards,
+    drawTickets: result.drawTickets,
+  };
 }
 
 // ─── Undo and owner correction ───────────────────────────────────────────
@@ -579,6 +592,8 @@ export async function reverseRequest(args: {
       }
     }
     if (linkedCards.length) await tx.scratchCard.deleteMany({ where: { id: { in: linkedCards.map((c) => c.id) } } });
+    // Throws (and rolls all of this back) when one of the bill's tickets already won a draw.
+    await removeDrawBills(tx, [request.id]);
     if (!restored) return null;
 
     // Something else changed the card while we worked it out: give up rather than overwrite it.

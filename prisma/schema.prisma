@@ -59,6 +59,7 @@ enum LeadStatus {
 enum WinSource {
   STAMP_CARD
   SCRATCH_CARD
+  LUCKY_DRAW
 }
 
 enum WinStatus {
@@ -146,12 +147,15 @@ model Shop {
   category   BusinessCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
 
   // Modules the customer page shows. Each can run with the others.
-  stampEnabled   Boolean @default(true)
-  scratchEnabled Boolean @default(false)
-  menuEnabled    Boolean @default(false)
-  /// Set from the plan (or by super admin): may this shop use scratch cards / the menu at all?
-  scratchAllowed Boolean @default(true)
-  menuAllowed    Boolean @default(true)
+  stampEnabled     Boolean @default(true)
+  scratchEnabled   Boolean @default(false)
+  menuEnabled      Boolean @default(false)
+  /// Lucky draws: bills in a draw's dates earn tickets, one ticket wins at the end
+  luckyDrawEnabled Boolean @default(false)
+  /// Set from the plan (or by super admin): may this shop use scratch cards / the menu / lucky draws at all?
+  scratchAllowed   Boolean @default(true)
+  menuAllowed      Boolean @default(true)
+  luckyDrawAllowed Boolean @default(true)
 
   // Scratch card rules
   /// One card for each approved visit (stamp)
@@ -182,6 +186,7 @@ model Shop {
   wins              Win[]
   scratchPrizes     ScratchPrize[]
   scratchCards      ScratchCard[]
+  luckyDraws        LuckyDraw[]
   menuSections      MenuSection[]
   menuItems         MenuItem[]
   stampRules        StampRule[]
@@ -271,6 +276,7 @@ model Customer {
   requests     StampRequest[]
   wins         Win[]
   scratchCards ScratchCard[]
+  drawTickets  LuckyDrawTicket[]
 
   @@unique([shopId, phone])
   @@index([shopId, lastVisitAt])
@@ -393,6 +399,7 @@ model Plan {
   welcomeStamps  Boolean  @default(true)
   scratchCard    Boolean  @default(true)
   digitalMenu    Boolean  @default(true)
+  luckyDraw      Boolean  @default(true)
   /// Premium QR standee designs and sizes
   standeePro     Boolean  @default(false)
   isActive       Boolean  @default(true)
@@ -631,4 +638,76 @@ model StampRule {
   createdAt     DateTime @default(now())
 
   @@index([shopId])
+}
+
+/// A lucky draw: bills in its dates earn numbered tickets, the bills add up to a turnover target
+/// (seen only by the owner), and when it ends one ticket wins the prize.
+model LuckyDraw {
+  id                String    @id @default(cuid())
+  shopId            String
+  shop              Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  title             String
+  titleGu           String?
+  startsAt          DateTime
+  endsAt            DateTime
+  /// Smallest bill (₹) that earns a ticket
+  minBill           Int
+  /// One ticket for every this many rupees of the bill (null = one ticket per bill)
+  perAmount         Int?
+  maxTicketsPerBill Int       @default(5)
+  /// Turnover target (₹), or null for none. Never shown to customers.
+  targetAmount      Int?
+  prize             String
+  prizeGu           String?
+  /// The draw can only happen once the target is reached
+  drawNeedsTarget   Boolean   @default(false)
+  /// Stopped early by the owner
+  stoppedAt         DateTime?
+  /// Ticket numbers handed out so far (the next ticket is this + 1)
+  ticketsIssued     Int       @default(0)
+  drawnAt           DateTime?
+  winningTicketId   String?
+  winId             String?
+  createdAt         DateTime  @default(now())
+
+  bills   LuckyDrawBill[]
+  tickets LuckyDrawTicket[]
+
+  @@index([shopId, endsAt])
+}
+
+/// A bill counted in a lucky draw (one row per bill, with tickets or not).
+model LuckyDrawBill {
+  id         String    @id @default(cuid())
+  drawId     String
+  draw       LuckyDraw @relation(fields: [drawId], references: [id], onDelete: Cascade)
+  customerId String
+  /// The approved stamp the bill was typed on; undoing the stamp removes the bill and its tickets
+  requestId  String
+  amount     Int
+  tickets    Int
+  createdAt  DateTime  @default(now())
+
+  ticketRows LuckyDrawTicket[]
+
+  @@index([drawId, createdAt])
+  @@index([requestId])
+  @@index([drawId, customerId, createdAt])
+}
+
+/// One numbered ticket in a lucky draw.
+model LuckyDrawTicket {
+  id         String        @id @default(cuid())
+  drawId     String
+  draw       LuckyDraw     @relation(fields: [drawId], references: [id], onDelete: Cascade)
+  billId     String
+  bill       LuckyDrawBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  number     Int
+  createdAt  DateTime      @default(now())
+
+  @@unique([drawId, number])
+  @@index([drawId, customerId])
+  @@index([customerId])
 }

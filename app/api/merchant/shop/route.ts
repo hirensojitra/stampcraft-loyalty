@@ -34,6 +34,7 @@ const schema = z
     stampEnabled: z.boolean(),
     scratchEnabled: z.boolean(),
     menuEnabled: z.boolean(),
+    luckyDrawEnabled: z.boolean(),
     /** Days a won reward can be claimed; null: no limit. */
     winExpiryDays: z.number().int().min(1, "Use at least 1 day").max(365).nullable(),
   })
@@ -56,6 +57,7 @@ export const PATCH = handle(async (req: Request) => {
   }
   if (body.scratchEnabled && !shop.scratchAllowed) throw new HttpError(403, "Scratch cards aren't in your plan", "MODULE_NOT_IN_PLAN");
   if (body.menuEnabled && !shop.menuAllowed) throw new HttpError(403, "The digital menu isn't in your plan", "MODULE_NOT_IN_PLAN");
+  if (body.luckyDrawEnabled && !shop.luckyDrawAllowed) throw new HttpError(403, "Lucky draws aren't in your plan", "MODULE_NOT_IN_PLAN");
 
   const updated = await prisma.shop.update({
     where: { id: user.shopId },
@@ -79,6 +81,7 @@ export const PATCH = handle(async (req: Request) => {
       stampEnabled: body.stampEnabled,
       scratchEnabled: body.scratchEnabled,
       menuEnabled: body.menuEnabled,
+      luckyDrawEnabled: body.luckyDrawEnabled,
       winExpiryDays: body.winExpiryDays,
     },
   });

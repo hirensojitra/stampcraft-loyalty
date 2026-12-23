@@ -19,8 +19,10 @@ export default async function ProfilePage() {
         stampEnabled: shop.stampEnabled,
         scratchEnabled: shop.scratchEnabled,
         menuEnabled: shop.menuEnabled,
+        luckyDrawEnabled: shop.luckyDrawEnabled,
         scratchAllowed: shop.scratchAllowed,
         menuAllowed: shop.menuAllowed,
+        luckyDrawAllowed: shop.luckyDrawAllowed,
         winExpiryDays: shop.winExpiryDays,
       }}
     />

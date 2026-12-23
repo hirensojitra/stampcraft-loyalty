@@ -6,6 +6,7 @@ import { cooldownRemaining, expireStale } from "./stamps";
 import { toCardState, toPublicOffer, toPublicShop } from "./serialize";
 import { expireWins, recentWinners, toWinItem } from "./wins";
 import { expireScratchCards } from "./scratch";
+import { publicLuckyDraws } from "./lucky-draw";
 import type { PublicMenuSection } from "./types";
 import { showDevMockBanner } from "./whatsapp";
 import type { CustomerClaims } from "./jwt";
@@ -103,6 +104,7 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     menu: [],
     wins: [],
     scratchCards: [],
+    luckyDraws: [],
     winners: [],
     scratchRules: null,
   };
@@ -119,13 +121,17 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
   if (view.shop.modules.menu) view.menu = await publicMenu(shop.id);
   if (shop.showSocialProof && (view.shop.modules.stamp || view.shop.modules.scratch)) view.winners = await recentWinners(shop.id);
 
-  if (!session) return view;
+  if (!session) {
+    view.luckyDraws = await publicLuckyDraws(shop, null);
+    return view;
+  }
   const hasReviewLink = Boolean(view.shop.socialLinks.googleReview);
 
   const customer = await prisma.customer.findUnique({
     where: { shopId_phone: { shopId: shop.id, phone: session.phone } },
     include: { cards: true },
   });
+  view.luckyDraws = await publicLuckyDraws(shop, customer?.id ?? null);
 
   view.customer = {
     name: customer?.name ?? session.name,

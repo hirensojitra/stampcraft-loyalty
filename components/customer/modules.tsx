@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gift, QrCode, Sparkles, Stamp, Trophy } from "lucide-react";
+import { Gift, QrCode, Sparkles, Stamp, Tickets, Trophy } from "lucide-react";
 import QRCode from "qrcode";
 import type { DictKey } from "@/lib/i18n";
 import type {
@@ -17,7 +17,7 @@ import { useI18n } from "../i18n-provider";
 import { Button, Notice, Sheet, cx } from "../ui";
 import { ConfettiBurst } from "./card-extras";
 
-export type TabId = "menu" | "stamp" | "scratch" | "winners";
+export type TabId = "menu" | "stamp" | "scratch" | "luckyDraw" | "winners";
 
 /** The tabs this shop shows, in order. */
 export function shopTabs(view: CustomerView): TabId[] {
@@ -26,12 +26,13 @@ export function shopTabs(view: CustomerView): TabId[] {
   if (m.menu) tabs.push("menu");
   if (m.stamp) tabs.push("stamp");
   if (m.scratch) tabs.push("scratch");
+  if (m.luckyDraw) tabs.push("luckyDraw");
   // Someone with rewards keeps their codes even if the owner turns the games off.
-  if (m.stamp || m.scratch || view.wins.length > 0) tabs.push("winners");
+  if (m.stamp || m.scratch || m.luckyDraw || view.wins.length > 0) tabs.push("winners");
   return tabs;
 }
 
-const TAB_ICON = { menu: Gift, stamp: Stamp, scratch: Sparkles, winners: Trophy } as const;
+const TAB_ICON = { menu: Gift, stamp: Stamp, scratch: Sparkles, luckyDraw: Tickets, winners: Trophy } as const;
 
 export function TabBar({
   tabs,

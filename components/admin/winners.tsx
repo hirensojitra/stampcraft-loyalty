@@ -9,7 +9,7 @@ import type { RealtimeEvent, ShopWinItem, WinSourceName, WinStatusName } from "@
 import { useI18n } from "../i18n-provider";
 import { Button, Input, Notice, cx, useNow, useToast } from "../ui";
 
-const SOURCES = ["", "STAMP_CARD", "SCRATCH_CARD"] as const;
+const SOURCES = ["", "STAMP_CARD", "SCRATCH_CARD", "LUCKY_DRAW"] as const;
 const STATUSES = ["PENDING", "REDEEMED", "EXPIRED", ""] as const;
 
 export function SourceBadge({ source }: { source: WinSourceName }) {

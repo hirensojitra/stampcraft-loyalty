@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Check, Gift, Hourglass, ShieldAlert, Sparkles, Stamp } from "lucide-react";
+import { BadgeCheck, Check, Gift, Hourglass, ShieldAlert, Sparkles, Stamp, Tickets } from "lucide-react";
 import { formatDuration } from "@/lib/api-client";
 import { formatRupees } from "@/lib/stamp-rules";
-import type { CardState, WinItem } from "@/lib/types";
+import { ticketRange } from "@/lib/lucky-draw-input";
+import type { CardState, DrawTicketsGiven, WinItem } from "@/lib/types";
 import { useI18n } from "../i18n-provider";
 import { Button, Notice, Textarea, cx } from "../ui";
 
@@ -29,6 +30,7 @@ export interface GivenStamp {
   card: CardState;
   wins: WinItem[];
   scratchCards: number;
+  drawTickets: DrawTicketsGiven[];
 }
 
 export interface StampsDone {
@@ -318,6 +320,12 @@ export function StampDoneView({
           {t("counter.doneScratch")}
         </p>
       ) : null}
+      {done.stamps.flatMap((s) => s.drawTickets ?? []).map((g) => (
+        <p key={g.drawId} className={cx("mt-2 flex items-center gap-2 text-sm font-semibold text-accent", gu)}>
+          <Tickets className="size-4" aria-hidden />
+          {t("draw.counterGot", { n: g.last - g.first + 1, range: ticketRange(g.first, g.last) })}
+        </p>
+      ))}
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Button size="lg" className="min-w-56" onClick={onNext} autoFocus>
           <span className={gu}>{t("counter.next")}</span>

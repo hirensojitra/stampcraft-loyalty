@@ -22,6 +22,7 @@ export interface PlanRow {
   welcomeStamps: boolean;
   scratchCard: boolean;
   digitalMenu: boolean;
+  luckyDraw: boolean;
   standeePro: boolean;
   isActive: boolean;
   sortOrder: number;
@@ -41,6 +42,7 @@ interface PlanForm {
   welcomeStamps: boolean;
   scratchCard: boolean;
   digitalMenu: boolean;
+  luckyDraw: boolean;
   standeePro: boolean;
   sortOrder: string;
 }
@@ -58,6 +60,7 @@ const EMPTY: PlanForm = {
   welcomeStamps: true,
   scratchCard: true,
   digitalMenu: true,
+  luckyDraw: true,
   standeePro: false,
   sortOrder: "0",
 };
@@ -98,6 +101,7 @@ export function Plans() {
             welcomeStamps: plan.welcomeStamps,
             scratchCard: plan.scratchCard,
             digitalMenu: plan.digitalMenu,
+            luckyDraw: plan.luckyDraw,
             standeePro: plan.standeePro,
             sortOrder: String(plan.sortOrder),
           },
@@ -122,6 +126,7 @@ export function Plans() {
       welcomeStamps: form.welcomeStamps,
       scratchCard: form.scratchCard,
       digitalMenu: form.digitalMenu,
+      luckyDraw: form.luckyDraw,
       standeePro: form.standeePro,
       sortOrder: num(form.sortOrder) ?? 0,
     };
@@ -224,6 +229,7 @@ export function Plans() {
                 ["welcomeStamps", "Welcome stamps", "Owners can give new customers free stamps."],
                 ["scratchCard", "Scratch cards", "Customers win prizes on scratch cards after a visit."],
                 ["digitalMenu", "Digital menu", "Owners can show their menu on the customer page."],
+                ["luckyDraw", "Lucky draws", "Bills earn numbered tickets for a few days; one ticket wins the prize."],
                 ["standeePro", "Premium standees", "More QR standee designs and sizes (A6, A3, square, sticker)."],
                 ["rewardAlerts", "WhatsApp reward alerts", "Customers get a WhatsApp message when a reward unlocks."],
               ] as const
@@ -315,6 +321,7 @@ function PlanCard({ plan, onEdit, onArchive, onRestore }: { plan: PlanRow; onEdi
     ["Welcome stamps", plan.welcomeStamps],
     ["Scratch cards", plan.scratchCard],
     ["Digital menu", plan.digitalMenu],
+    ["Lucky draws", plan.luckyDraw],
     ["Premium standees", plan.standeePro],
   ];
   return (

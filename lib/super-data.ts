@@ -33,10 +33,11 @@ export interface SuperShopRow {
     standeePro: boolean;
     scratchCard: boolean;
     digitalMenu: boolean;
+    luckyDraw: boolean;
   };
   category: { id: string; name: string; icon: string | null } | null;
   /** What the owner has switched on for customers (and the plan allows). */
-  modules: { stamp: boolean; scratch: boolean; menu: boolean };
+  modules: { stamp: boolean; scratch: boolean; menu: boolean; luckyDraw: boolean };
   setup: SetupStep[];
   health: ShopHealth;
   whatsapp: {
@@ -119,9 +120,15 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
         standeePro: s.standeeProAllowed,
         scratchCard: s.scratchAllowed,
         digitalMenu: s.menuAllowed,
+        luckyDraw: s.luckyDrawAllowed,
       },
       category: s.category,
-      modules: { stamp: s.stampEnabled, scratch: s.scratchEnabled && s.scratchAllowed, menu: s.menuEnabled && s.menuAllowed },
+      modules: {
+        stamp: s.stampEnabled,
+        scratch: s.scratchEnabled && s.scratchAllowed,
+        menu: s.menuEnabled && s.menuAllowed,
+        luckyDraw: s.luckyDrawEnabled && s.luckyDrawAllowed,
+      },
       setup: setup.get(s.id) ?? [],
       health: health.get(s.id)!,
       whatsapp: {

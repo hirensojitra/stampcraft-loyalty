@@ -38,6 +38,7 @@ export function toPublicShop(shop: ShopWithCategory): PublicShop {
       stamp: shop.stampEnabled,
       scratch: shop.scratchEnabled && shop.scratchAllowed && shop.stampEnabled,
       menu: shop.menuEnabled && shop.menuAllowed,
+      luckyDraw: shop.luckyDrawEnabled && shop.luckyDrawAllowed && shop.stampEnabled,
     },
   };
 }

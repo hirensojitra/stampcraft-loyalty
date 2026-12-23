@@ -5,6 +5,7 @@ import { redis } from "./redis";
 import { offerStatuses } from "./counter-pin";
 import { manualAward } from "./stamps";
 import type { Role } from "./jwt";
+import type { DrawTicketsGiven } from "./types";
 
 /**
  * Giving stamps at the counter, the one place with the rules. Both ways in use it:
@@ -42,6 +43,7 @@ export interface GivenStamp {
   card: Awaited<ReturnType<typeof manualAward>>["card"];
   wins: Awaited<ReturnType<typeof manualAward>>["wins"];
   scratchCards: number;
+  drawTickets: DrawTicketsGiven[];
 }
 
 /** A bill amount that already skipped a wait for this customer stays "used" this long. */
@@ -130,6 +132,7 @@ export async function giveStamps(args: GiveStampsArgs): Promise<GivenStamp[]> {
         card: result.card,
         wins: result.wins,
         scratchCards: result.scratchCards,
+        drawTickets: result.drawTickets,
       });
     }
     if (bill) await redis.set(billKey(args.shopId, args.customerId, bill), "1", "EX", BILL_REUSE_SECONDS);
