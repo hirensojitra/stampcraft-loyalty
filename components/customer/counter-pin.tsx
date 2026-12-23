@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Hourglass, KeyRound, Maximize2, ShieldCheck, X } from "lucide-react";
 import { ApiError, api, formatDuration } from "@/lib/api-client";
 import { useI18n } from "../i18n-provider";
-import { cx, useMounted, useNow } from "../ui";
+import { cx, useMounted, useNow, useScrollLock } from "../ui";
 
 interface PinView {
   pin: string | null;
@@ -115,6 +115,7 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
   const now = useNow(1000);
   const mounted = useMounted();
   const [big, setBig] = useState(false);
+  useScrollLock(big);
   const secondsLeft = expiresAt ? Math.max(0, (Date.parse(expiresAt) - now) / 1000) : null;
 
   // Keep the screen on while the PIN is shown big.
@@ -207,24 +208,27 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
               role="dialog"
               aria-modal="true"
               aria-label={t("pin.aria", { digits: digits.join(" ") })}
-              className="pin-big fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 px-6 text-accent-ink"
+              className="pin-big fixed inset-0 z-50 overflow-y-auto overscroll-contain text-accent-ink"
               onClick={() => setBig(false)}
             >
-              <p className={cx("text-lg font-semibold", gu)}>{t("pin.hint")}</p>
-              <div className="flex gap-3">
-                {digits.map((d, i) => (
-                  <span
-                    key={i}
-                    className="num flex h-[30vw] max-h-40 w-[20vw] max-w-28 items-center justify-center rounded-3xl bg-white text-[18vw] font-bold text-zinc-900 shadow-[0_10px_0_rgba(0,0,0,0.15)] sm:text-8xl"
-                  >
-                    {d}
-                  </span>
-                ))}
+              {/* min-h-full keeps it centred, and lets it scroll on a phone held sideways. */}
+              <div className="flex min-h-full flex-col items-center justify-center gap-8 px-6 py-8">
+                <p className={cx("text-lg font-semibold", gu)}>{t("pin.hint")}</p>
+                <div className="flex gap-3">
+                  {digits.map((d, i) => (
+                    <span
+                      key={i}
+                      className="num flex h-[30vw] max-h-40 w-[20vw] max-w-28 items-center justify-center rounded-3xl bg-white text-[18vw] font-bold text-zinc-900 shadow-[0_10px_0_rgba(0,0,0,0.15)] sm:text-8xl"
+                    >
+                      {d}
+                    </span>
+                  ))}
+                </div>
+                <p className={cx("num text-base font-medium", gu)}>{secondsLeft !== null ? t("pin.changesIn", { time: mmss(secondsLeft) }) : null}</p>
+                <button type="button" className="inline-flex size-12 items-center justify-center rounded-full bg-white/20" aria-label={t("common.close")}>
+                  <X className="size-6" aria-hidden />
+                </button>
               </div>
-              <p className={cx("num text-base font-medium", gu)}>{secondsLeft !== null ? t("pin.changesIn", { time: mmss(secondsLeft) }) : null}</p>
-              <button type="button" className="inline-flex size-12 items-center justify-center rounded-full bg-white/20" aria-label={t("common.close")}>
-                <X className="size-6" aria-hidden />
-              </button>
             </div>,
             document.body,
           )

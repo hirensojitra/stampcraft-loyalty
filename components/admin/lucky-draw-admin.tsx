@@ -1,16 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarRange, Pencil, Plus, Square, Ticket, Trash2, Trophy } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarRange, Camera, Clapperboard, Pencil, Plus, Square, Ticket, Trash2, Trophy, X } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatINR } from "@/lib/billing-shared";
 import { formatPhone } from "@/lib/phone";
+import { MAX_PRIZES, MAX_WINNERS, cashTotal, prizeText, winnerCount } from "@/lib/lucky-draw-input";
 import type { LuckyDrawAdminItem } from "@/lib/lucky-draw";
 import { useI18n } from "../i18n-provider";
 import { Button, Field, Input, Notice, Sheet, Switch, cx, useToast } from "../ui";
+import { useCroppedUpload } from "./image-crop";
+import { DrawShow, type DrawShowShop } from "./draw-show";
 
 type List = { draws: LuckyDrawAdminItem[] };
+type PrizeDraft = { kind: "CASH" | "ITEM"; amount: string; title: string; titleGu: string; imageUrl: string | null; quantity: string };
 type Draft = {
   id: string | null;
   title: string;
@@ -21,8 +25,8 @@ type Draft = {
   perAmount: string;
   maxTicketsPerBill: string;
   targetAmount: string;
-  prize: string;
-  prizeGu: string;
+  prizes: PrizeDraft[];
+  oneWinPerCustomer: boolean;
   drawNeedsTarget: boolean;
 };
 
@@ -35,6 +39,17 @@ const addDays = (d: string, n: number) => {
 const showDay = (d: string, lang: string) =>
   new Intl.DateTimeFormat(lang === "gu" ? "gu-IN" : "en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 const wholeNumber = (v: string) => (v.trim() ? Math.round(Number(v)) : null);
+const emptyPrize = (amount = ""): PrizeDraft => ({ kind: "CASH", amount, title: "", titleGu: "", imageUrl: null, quantity: "1" });
+/** The prize rows as numbers, the way the server reads them. */
+const prizeBody = (prizes: PrizeDraft[]) =>
+  prizes.map((p) => ({
+    kind: p.kind,
+    amount: p.kind === "CASH" ? wholeNumber(p.amount) : null,
+    title: p.title.trim() || null,
+    titleGu: p.titleGu.trim() || null,
+    imageUrl: p.imageUrl,
+    quantity: Math.max(1, wholeNumber(p.quantity) ?? 1),
+  }));
 
 const STATUS_TONE: Record<LuckyDrawAdminItem["status"], string> = {
   upcoming: "bg-[#eef3fb] text-[#29507f] border-[#d6e2f2]",
@@ -50,7 +65,7 @@ export interface LuckyDrawSettings {
   billRequired: boolean;
 }
 
-export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminItem[]; settings: LuckyDrawSettings }) {
+export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDrawAdminItem[]; settings: LuckyDrawSettings; shop: DrawShowShop }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
@@ -58,6 +73,12 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The draw whose show is open, and whether it was just drawn (a live show) or is a replay. */
+  const [show, setShow] = useState<{ id: string; live: boolean } | null>(null);
+  const crop = useCroppedUpload("reward");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const photoRow = useRef(0);
+  const [uploading, setUploading] = useState<number | null>(null);
   const describe = (err: unknown) => (err instanceof ApiError ? (err.dictKey ? t(err.dictKey) : err.message) : t("err.generic"));
   const name = (c: { title: string; titleGu: string | null }) => (lang === "gu" && c.titleGu ? c.titleGu : c.title);
 
@@ -89,8 +110,8 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
       perAmount: "",
       maxTicketsPerBill: "5",
       targetAmount: "",
-      prize: "",
-      prizeGu: "",
+      prizes: [emptyPrize("500"), emptyPrize("400"), emptyPrize("300")],
+      oneWinPerCustomer: true,
       drawNeedsTarget: false,
     });
   }
@@ -107,8 +128,15 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
       perAmount: c.perAmount ? String(c.perAmount) : "",
       maxTicketsPerBill: String(c.maxTicketsPerBill),
       targetAmount: c.targetAmount ? String(c.targetAmount) : "",
-      prize: c.prize,
-      prizeGu: c.prizeGu ?? "",
+      prizes: c.prizes.map((p) => ({
+        kind: p.kind,
+        amount: p.amount ? String(p.amount) : "",
+        title: p.title ?? "",
+        titleGu: p.titleGu ?? "",
+        imageUrl: p.imageUrl,
+        quantity: String(p.quantity),
+      })),
+      oneWinPerCustomer: c.oneWinPerCustomer,
       drawNeedsTarget: c.drawNeedsTarget,
     });
   }
@@ -125,8 +153,8 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
       perAmount: wholeNumber(draft.perAmount),
       maxTicketsPerBill: wholeNumber(draft.maxTicketsPerBill) ?? 1,
       targetAmount: target,
-      prize: draft.prize,
-      prizeGu: draft.prizeGu || null,
+      prizes: prizeBody(draft.prizes),
+      oneWinPerCustomer: draft.oneWinPerCustomer,
       drawNeedsTarget: Boolean(target) && draft.drawNeedsTarget,
     };
     const ok = await call(
@@ -136,13 +164,53 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
     if (ok) setDraft(null);
   }
 
+  async function startDraw(c: LuckyDrawAdminItem) {
+    if (!window.confirm(t("draw.drawConfirm", { n: c.tickets, w: winnerCount(c.prizes) }))) return;
+    const ok = await call(() => api<List>(`/api/merchant/lucky-draws/${c.id}/draw`, { method: "POST" }));
+    if (ok) setShow({ id: c.id, live: true });
+  }
+
+  function setPrize(i: number, patch: Partial<PrizeDraft>) {
+    if (!draft) return;
+    setDraft({ ...draft, prizes: draft.prizes.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  }
+  function movePrize(i: number, by: -1 | 1) {
+    if (!draft) return;
+    const next = [...draft.prizes];
+    const j = i + by;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    setDraft({ ...draft, prizes: next });
+  }
+  async function onPhoto(file: File | undefined) {
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file) return;
+    const row = photoRow.current;
+    setUploading(row);
+    try {
+      const url = await crop.start(file);
+      if (url) setPrize(row, { imageUrl: url });
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setUploading(null);
+    }
+  }
+
   const ruleText = (c: { minBill: number; perAmount: number | null; maxTicketsPerBill: number }) =>
     c.perAmount
       ? t("draw.rulePer", { min: formatINR(c.minBill), per: formatINR(c.perAmount), max: c.maxTicketsPerBill })
       : t("draw.ruleOne", { min: formatINR(c.minBill) });
 
+  const draftPrizes = draft ? prizeBody(draft.prizes) : [];
+  const draftCash = cashTotal(draftPrizes);
+  const draftWinners = winnerCount(draftPrizes);
+  const draftTarget = draft ? wholeNumber(draft.targetAmount) : null;
+  const showing = show ? list.find((d) => d.id === show.id) : null;
+
   return (
     <div>
+      {crop.element}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className={cx("text-2xl font-semibold tracking-tight", gu)}>{t("draw.title")}</h1>
@@ -187,6 +255,7 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
           {list.map((c) => {
             const pct = c.targetAmount ? Math.min(100, Math.round((c.turnover / c.targetAmount) * 100)) : null;
             const targetMissed = c.drawNeedsTarget && c.targetAmount != null && c.turnover < c.targetAmount;
+            const cash = cashTotal(c.prizes);
             return (
               <li key={c.id} className="rounded-xl border border-line bg-card px-4 py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -199,12 +268,24 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
                       </span>
                       <span>{ruleText(c)}</span>
                     </p>
-                    <p className={cx("mt-1 text-sm", gu)}>
-                      <span className="text-stone">{t("draw.prize")}: </span>
-                      <span className="font-semibold">{lang === "gu" && c.prizeGu ? c.prizeGu : c.prize}</span>
-                    </p>
                   </div>
                   <span className={cx("rounded-full border px-2.5 py-0.5 text-xs font-semibold", STATUS_TONE[c.status], gu)}>{t(`draw.status.${c.status}`)}</span>
+                </div>
+
+                <div className="mt-3">
+                  <p className={cx("text-sm text-stone", gu)}>
+                    {t("draw.prizeSummary", { w: winnerCount(c.prizes) })}
+                    {cash ? ` · ${t("draw.cashTotal", { total: formatINR(cash) })}` : ""}
+                  </p>
+                  <ol className="mt-1.5 flex flex-wrap gap-1.5">
+                    {c.prizes.map((p) => (
+                      <li key={p.id} className={cx("inline-flex items-center gap-1.5 rounded-lg bg-paper px-2.5 py-1 text-sm", gu)}>
+                        <span className="num text-xs font-semibold text-accent">#{p.rank}</span>
+                        <span className="font-medium">{prizeText(p, lang)}</span>
+                        {p.quantity > 1 ? <span className="num text-xs text-stone">× {p.quantity}</span> : null}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
 
                 {pct != null ? (
@@ -237,31 +318,48 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
                   ))}
                 </dl>
 
-                {c.winner ? (
-                  <div className="mt-3 flex items-start gap-3 rounded-lg border border-accent/30 bg-accent/[0.06] px-3 py-3">
-                    <Trophy className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
-                    <div className={cx("text-sm", gu)}>
-                      <p className="font-semibold">{t("draw.winner", { name: c.winner.name, n: c.winner.ticketNo })}</p>
-                      <p className="num text-stone">
-                        {formatPhone(c.winner.phone)}
-                        {c.winner.claimCode ? ` · ${t("draw.claimCode")} ${c.winner.claimCode}` : ""}
-                        {c.winner.claimed ? ` · ${t("draw.handedOver")}` : ""}
-                      </p>
-                    </div>
+                {c.winners.length ? (
+                  <div className="mt-3 rounded-lg border border-accent/30 bg-accent/[0.06] px-3 py-3">
+                    <p className={cx("flex items-center gap-2 text-sm font-semibold", gu)}>
+                      <Trophy className="size-4 text-accent" aria-hidden />
+                      {t("draw.winners")}
+                    </p>
+                    <ol className="mt-2 flex flex-col gap-1.5">
+                      {[...c.winners]
+                        .sort((a, b) => b.revealOrder - a.revealOrder)
+                        .map((w) => {
+                          const p = c.prizes.find((x) => x.id === w.prizeId);
+                          return (
+                            <li key={w.ticketNo} className={cx("text-sm", gu)}>
+                              <span className="num font-semibold text-accent">#{p?.rank} </span>
+                              <span className="font-semibold">{p ? prizeText(p, lang) : ""}</span>
+                              {": "}
+                              {t("draw.winnerLine", { name: w.name, n: w.ticketNo })}
+                              <span className="num text-stone">
+                                {" · "}
+                                {formatPhone(w.phone)}
+                                {w.claimCode ? ` · ${t("draw.claimCode")} ${w.claimCode}` : ""}
+                                {w.claimed ? ` · ${t("draw.handedOver")}` : ""}
+                              </span>
+                            </li>
+                          );
+                        })}
+                    </ol>
+                    {c.winners.length < winnerCount(c.prizes) ? <p className={cx("mt-2 text-xs text-stone", gu)}>{t("draw.someUnwon")}</p> : null}
                   </div>
                 ) : null}
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   {c.status === "ended" ? (
-                    <Button
-                      disabled={busy || targetMissed || !c.tickets}
-                      onClick={() => {
-                        if (window.confirm(t("draw.drawConfirm", { n: c.tickets })))
-                          void call(() => api<List>(`/api/merchant/lucky-draws/${c.id}/draw`, { method: "POST" }), t("draw.drawn"));
-                      }}
-                    >
+                    <Button disabled={busy || targetMissed || !c.tickets} onClick={() => void startDraw(c)}>
                       <Ticket className="size-4" aria-hidden />
                       <span className={gu}>{t("draw.draw")}</span>
+                    </Button>
+                  ) : null}
+                  {c.status === "drawn" && c.winners.length ? (
+                    <Button onClick={() => setShow({ id: c.id, live: false })}>
+                      <Clapperboard className="size-4" aria-hidden />
+                      <span className={gu}>{t("draw.showReel")}</span>
                     </Button>
                   ) : null}
                   {c.status !== "drawn" ? (
@@ -299,12 +397,16 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
                 </div>
                 {c.status === "ended" && targetMissed ? <p className={cx("mt-2 text-sm text-decline", gu)}>{t("draw.targetMissed")}</p> : null}
                 {c.status === "ended" && !c.tickets ? <p className={cx("mt-2 text-sm text-stone", gu)}>{t("draw.noTickets")}</p> : null}
+                {c.status === "ended" && c.tickets && !targetMissed ? <p className={cx("mt-2 text-sm text-stone", gu)}>{t("draw.drawHint")}</p> : null}
               </li>
             );
           })}
         </ul>
       )}
 
+      {showing ? <DrawShow draw={showing} shop={shop} live={show!.live} onClose={() => setShow(null)} /> : null}
+
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
       <Sheet open={draft !== null} onClose={() => setDraft(null)} title={draft?.id ? t("draw.edit") : t("draw.new")} closeLabel={t("common.close")}>
         {draft ? (
           <form
@@ -331,6 +433,121 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
             </div>
 
             <fieldset className="flex flex-col gap-3 rounded-xl border border-line px-4 py-3">
+              <legend className={cx("px-1 text-sm font-semibold", gu)}>{t("draw.prizes")}</legend>
+              <p className={cx("-mt-1 text-sm text-stone", gu)}>{t("draw.prizesHint")}</p>
+              {draft.prizes.map((p, i) => (
+                <div key={i} className="rounded-xl border border-line bg-paper/60 px-3 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="num inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-accent px-2 text-xs font-bold text-accent-ink">#{i + 1}</span>
+                    <div role="radiogroup" aria-label={t("draw.prizeKind")} className="flex rounded-lg border border-line bg-card p-0.5">
+                      {(["CASH", "ITEM"] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={p.kind === k}
+                          onClick={() => setPrize(i, { kind: k })}
+                          className={cx("h-8 rounded-md px-3 text-sm font-medium", p.kind === k ? "bg-accent text-accent-ink" : "text-stone", gu)}
+                        >
+                          {t(k === "CASH" ? "draw.kindCash" : "draw.kindItem")}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="flex-1" />
+                    <button type="button" aria-label={t("draw.moveUp")} disabled={i === 0} onClick={() => movePrize(i, -1)} className="inline-flex size-8 items-center justify-center rounded-lg text-stone hover:bg-black/[0.05] disabled:opacity-30">
+                      <ArrowUp className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("draw.moveDown")} disabled={i === draft.prizes.length - 1} onClick={() => movePrize(i, 1)} className="inline-flex size-8 items-center justify-center rounded-lg text-stone hover:bg-black/[0.05] disabled:opacity-30">
+                      <ArrowDown className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("draw.removePrize")}
+                      disabled={draft.prizes.length === 1}
+                      onClick={() => setDraft({ ...draft, prizes: draft.prizes.filter((_, j) => j !== i) })}
+                      className="inline-flex size-8 items-center justify-center rounded-lg text-stone hover:bg-black/[0.05] disabled:opacity-30"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)_88px] gap-3">
+                    {p.kind === "CASH" ? (
+                      <Field label={t("draw.amount")}>
+                        {(id) => <Input id={id} type="number" inputMode="numeric" min={1} required className="num" value={p.amount} onChange={(e) => setPrize(i, { amount: e.target.value })} placeholder="500" />}
+                      </Field>
+                    ) : (
+                      <Field label={t("draw.itemName")}>
+                        {(id) => <Input id={id} value={p.title} maxLength={80} required onChange={(e) => setPrize(i, { title: e.target.value })} placeholder="Bluetooth earbuds" />}
+                      </Field>
+                    )}
+                    <Field label={t("draw.quantity")}>
+                      {(id) => <Input id={id} type="number" inputMode="numeric" min={1} max={MAX_WINNERS} required className="num" value={p.quantity} onChange={(e) => setPrize(i, { quantity: e.target.value })} />}
+                    </Field>
+                  </div>
+                  <div className="mt-3">
+                    <Field label={p.kind === "CASH" ? t("draw.cashNote") : t("draw.itemNameGu")} optional={t("common.optional")}>
+                      {(id) =>
+                        p.kind === "CASH" ? (
+                          <Input id={id} value={p.title} maxLength={40} onChange={(e) => setPrize(i, { title: e.target.value })} placeholder={t("draw.cashNotePlaceholder")} />
+                        ) : (
+                          <Input id={id} value={p.titleGu} maxLength={80} className="font-gu" onChange={(e) => setPrize(i, { titleGu: e.target.value })} placeholder="બ્લૂટૂથ ઇયરબડ્સ" />
+                        )
+                      }
+                    </Field>
+                  </div>
+                  {p.kind === "ITEM" ? (
+                    <div className="mt-3 flex items-center gap-3">
+                      {p.imageUrl ? (
+                        <span className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={p.imageUrl} alt="" className="size-14 rounded-lg object-cover" />
+                          <button
+                            type="button"
+                            aria-label={t("menuAdmin.removePhoto")}
+                            onClick={() => setPrize(i, { imageUrl: null })}
+                            className="absolute -right-2 -top-2 flex size-6 items-center justify-center rounded-full border border-line bg-card"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </span>
+                      ) : null}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={uploading === i}
+                        onClick={() => {
+                          photoRow.current = i;
+                          fileRef.current?.click();
+                        }}
+                      >
+                        <Camera className="size-4" aria-hidden />
+                        <span className={gu}>{p.imageUrl ? t("menuAdmin.changePhoto") : t("menuAdmin.addPhoto")}</span>
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+              {draft.prizes.length < MAX_PRIZES ? (
+                <Button variant="secondary" onClick={() => setDraft({ ...draft, prizes: [...draft.prizes, emptyPrize()] })}>
+                  <Plus className="size-4" aria-hidden />
+                  <span className={gu}>{t("draw.addPrize")}</span>
+                </Button>
+              ) : null}
+              <p className={cx("num rounded-lg bg-paper px-3 py-2 text-sm font-medium", gu)}>
+                {t("draw.prizeSummary", { w: draftWinners })}
+                {draftCash ? ` · ${t("draw.cashTotal", { total: formatINR(draftCash) })}` : ""}
+                {draftCash && draftTarget ? ` · ${t("draw.ofTarget", { pct: Math.round((draftCash / draftTarget) * 1000) / 10 })}` : ""}
+              </p>
+              <div className="flex items-center justify-between gap-3">
+                <span className={cx("text-[15px]", gu)}>
+                  {t("draw.oneWin")}
+                  <span className="block text-sm text-stone">{t("draw.oneWinHint")}</span>
+                </span>
+                <Switch checked={draft.oneWinPerCustomer} label={t("draw.oneWin")} onChange={(v) => setDraft({ ...draft, oneWinPerCustomer: v })} />
+              </div>
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-3 rounded-xl border border-line px-4 py-3">
               <legend className={cx("px-1 text-sm font-semibold", gu)}>{t("draw.tickets")}</legend>
               <Field label={t("draw.minBill")} hint={t("draw.minBillHint")}>
                 {(id) => <Input id={id} type="number" inputMode="numeric" min={1} className="num" value={draft.minBill} onChange={(e) => setDraft({ ...draft, minBill: e.target.value })} required />}
@@ -351,21 +568,12 @@ export function LuckyDrawAdmin({ initial, settings }: { initial: LuckyDrawAdminI
                 {(id) => <Input id={id} type="number" inputMode="numeric" min={1} className="num" value={draft.targetAmount} onChange={(e) => setDraft({ ...draft, targetAmount: e.target.value })} placeholder="150000" />}
               </Field>
               {draft.targetAmount.trim() ? (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className={cx("text-[15px]", gu)}>{t("draw.needsTarget")}</span>
-                    <Switch checked={draft.drawNeedsTarget} label={t("draw.needsTarget")} onChange={(v) => setDraft({ ...draft, drawNeedsTarget: v })} />
-                  </div>
-                </>
+                <div className="flex items-center justify-between gap-3">
+                  <span className={cx("text-[15px]", gu)}>{t("draw.needsTarget")}</span>
+                  <Switch checked={draft.drawNeedsTarget} label={t("draw.needsTarget")} onChange={(v) => setDraft({ ...draft, drawNeedsTarget: v })} />
+                </div>
               ) : null}
             </fieldset>
-
-            <Field label={t("draw.prize")} hint={t("draw.prizeHint")}>
-              {(id) => <Input id={id} value={draft.prize} onChange={(e) => setDraft({ ...draft, prize: e.target.value })} maxLength={80} required placeholder="₹10,000 cash" />}
-            </Field>
-            <Field label={t("draw.prizeGu")} optional={t("common.optional")}>
-              {(id) => <Input id={id} value={draft.prizeGu} onChange={(e) => setDraft({ ...draft, prizeGu: e.target.value })} maxLength={80} className="font-gu" placeholder="₹10,000 રોકડ" />}
-            </Field>
 
             <Button type="submit" loading={busy}>
               <span className={gu}>{t("common.save")}</span>

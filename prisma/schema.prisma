@@ -277,6 +277,7 @@ model Customer {
   wins         Win[]
   scratchCards ScratchCard[]
   drawTickets  LuckyDrawTicket[]
+  drawWins     LuckyDrawWinner[]
 
   @@unique([shopId, phone])
   @@index([shopId, lastVisitAt])
@@ -657,8 +658,8 @@ model LuckyDraw {
   maxTicketsPerBill Int       @default(5)
   /// Turnover target (₹), or null for none. Never shown to customers.
   targetAmount      Int?
-  prize             String
-  prizeGu           String?
+  /// A customer can win only one prize in this draw, however many tickets they hold
+  oneWinPerCustomer Boolean   @default(true)
   /// The draw can only happen once the target is reached
   drawNeedsTarget   Boolean   @default(false)
   /// Stopped early by the owner
@@ -666,12 +667,12 @@ model LuckyDraw {
   /// Ticket numbers handed out so far (the next ticket is this + 1)
   ticketsIssued     Int       @default(0)
   drawnAt           DateTime?
-  winningTicketId   String?
-  winId             String?
   createdAt         DateTime  @default(now())
 
   bills   LuckyDrawBill[]
   tickets LuckyDrawTicket[]
+  prizes  LuckyDrawPrize[]
+  winners LuckyDrawWinner[]
 
   @@index([shopId, endsAt])
 }
@@ -707,7 +708,48 @@ model LuckyDrawTicket {
   number     Int
   createdAt  DateTime      @default(now())
 
+  winner LuckyDrawWinner?
+
   @@unique([drawId, number])
   @@index([drawId, customerId])
   @@index([customerId])
+}
+
+/// A prize in a lucky draw: cash or an item, given to `quantity` winners. Rank 1 is the top prize.
+model LuckyDrawPrize {
+  id       String    @id @default(cuid())
+  drawId   String
+  draw     LuckyDraw @relation(fields: [drawId], references: [id], onDelete: Cascade)
+  rank     Int
+  /// "CASH" or "ITEM"
+  kind     String
+  /// Rupees, for cash prizes
+  amount   Int?
+  /// The item's name (for cash: an optional note such as "cash" or "voucher")
+  title    String?
+  titleGu  String?
+  imageUrl String?
+  quantity Int       @default(1)
+
+  winners LuckyDrawWinner[]
+
+  @@index([drawId, rank])
+}
+
+/// A ticket drawn for a prize. `revealOrder` is the order the draw show reveals them (smallest prize first).
+model LuckyDrawWinner {
+  id          String          @id @default(cuid())
+  drawId      String
+  draw        LuckyDraw       @relation(fields: [drawId], references: [id], onDelete: Cascade)
+  prizeId     String
+  prize       LuckyDrawPrize  @relation(fields: [prizeId], references: [id], onDelete: Cascade)
+  ticketId    String          @unique
+  ticket      LuckyDrawTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  winId       String
+  revealOrder Int
+  createdAt   DateTime        @default(now())
+
+  @@index([drawId, revealOrder])
 }

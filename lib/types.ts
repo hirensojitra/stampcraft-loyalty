@@ -153,12 +153,24 @@ export interface PublicLuckyDraw {
   minBill: number;
   perAmount: number | null;
   maxTicketsPerBill: number;
-  prize: string;
-  prizeGu: string | null;
+  /** Rank 1 first. */
+  prizes: PublicDrawPrize[];
   status: "upcoming" | "running" | "ended" | "drawn";
   /** This customer's ticket numbers, lowest first. */
   myTickets: number[];
-  winner: { firstName: string; ticketNo: number; mine: boolean } | null;
+  /** Once drawn: top prize first. */
+  winners: { prizeId: string; firstName: string; ticketNo: number; mine: boolean }[];
+}
+
+export interface PublicDrawPrize {
+  id: string;
+  rank: number;
+  kind: "CASH" | "ITEM";
+  amount: number | null;
+  title: string | null;
+  titleGu: string | null;
+  imageUrl: string | null;
+  quantity: number;
 }
 
 export type DietName = "VEG" | "NONVEG" | "EGG";

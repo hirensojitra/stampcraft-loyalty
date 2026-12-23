@@ -1,17 +1,25 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import type { LuckyDraw, Prisma, Shop } from "@prisma/client";
+import type { LuckyDraw, LuckyDrawPrize, Prisma, Shop } from "@prisma/client";
 import { prisma } from "./db";
 import { HttpError } from "./http";
-import { luckyDrawStatus, ticketsForBill, type LuckyDrawInput, type LuckyDrawStatus } from "./lucky-draw-input";
+import {
+  luckyDrawStatus,
+  prizeText,
+  ticketsForBill,
+  type DrawPrizeInput,
+  type LuckyDrawInput,
+  type LuckyDrawStatus,
+} from "./lucky-draw-input";
 import { APP_TIMEZONE, startOfTodayInTz } from "./time";
 import { announceWin, createWin } from "./wins";
+import { maskPhone } from "./phone";
 import type { DrawTicketsGiven, PublicLuckyDraw } from "./types";
 
 /**
  * Lucky draws: for a few days, each bill typed at the counter earns numbered tickets and adds to
- * the draw's turnover (which only the owner sees). When it ends the owner draws one ticket for
- * the prize. This is separate from scratch cards: tickets have no prize of their own.
+ * the draw's turnover (which only the owner sees). When it ends the owner draws tickets for the
+ * prizes they set: cash or items, one or more winners each. This is separate from scratch cards: tickets have no prize of their own.
  */
 
 export const luckyDrawOn = (shop: Pick<Shop, "luckyDrawEnabled" | "luckyDrawAllowed" | "stampEnabled">) =>
@@ -44,10 +52,22 @@ export function luckyDrawData(body: LuckyDrawInput) {
     perAmount: body.perAmount ?? null,
     maxTicketsPerBill: body.maxTicketsPerBill,
     targetAmount: body.targetAmount ?? null,
-    prize: body.prize,
-    prizeGu: body.prizeGu || null,
+    oneWinPerCustomer: body.oneWinPerCustomer,
     drawNeedsTarget: body.drawNeedsTarget,
   };
+}
+
+/** The prize rows to store, ranked in the order the owner listed them. */
+export function prizeRows(prizes: DrawPrizeInput[]) {
+  return prizes.map((p, i) => ({
+    rank: i + 1,
+    kind: p.kind,
+    amount: p.kind === "CASH" ? (p.amount ?? null) : null,
+    title: p.title || null,
+    titleGu: p.titleGu || null,
+    imageUrl: p.imageUrl || null,
+    quantity: p.quantity,
+  }));
 }
 
 /**
@@ -87,10 +107,8 @@ export async function recordDrawBill(
 /** Undoing a stamp takes its bill and tickets out of every draw, unless one of them already won. */
 export async function removeDrawBills(tx: Prisma.TransactionClient, requestIds: string[]) {
   if (!requestIds.length) return;
-  const tickets = await tx.luckyDrawTicket.findMany({ where: { bill: { requestId: { in: requestIds } } }, select: { id: true } });
-  if (tickets.length && (await tx.luckyDraw.count({ where: { winningTicketId: { in: tickets.map((t) => t.id) } } }))) {
-    throw new HttpError(409, "This bill's ticket won a lucky draw, so it can't be undone.", "TICKET_DRAWN");
-  }
+  const won = await tx.luckyDrawWinner.count({ where: { ticket: { bill: { requestId: { in: requestIds } } } } });
+  if (won) throw new HttpError(409, "This bill's ticket won a lucky draw, so it can't be undone.", "TICKET_DRAWN");
   await tx.luckyDrawBill.deleteMany({ where: { requestId: { in: requestIds } } });
 }
 
@@ -118,8 +136,12 @@ async function totals(ids: string[]) {
   );
 }
 
+function prizeOut(p: LuckyDrawPrize) {
+  return { id: p.id, rank: p.rank, kind: p.kind as "CASH" | "ITEM", amount: p.amount, title: p.title, titleGu: p.titleGu, imageUrl: p.imageUrl, quantity: p.quantity };
+}
+
 /** What customers may see of a draw. The turnover target never leaves the server for them. */
-function open(d: LuckyDraw) {
+function open(d: LuckyDraw & { prizes: LuckyDrawPrize[] }) {
   return {
     id: d.id,
     title: d.title,
@@ -131,35 +153,50 @@ function open(d: LuckyDraw) {
     minBill: d.minBill,
     perAmount: d.perAmount,
     maxTicketsPerBill: d.maxTicketsPerBill,
-    prize: d.prize,
-    prizeGu: d.prizeGu,
+    prizes: [...d.prizes].sort((a, b) => a.rank - b.rank).map(prizeOut),
   };
 }
 
-/** The owner's list, newest first, with totals and the winner once drawn. */
+const drawInclude = { prizes: true } as const;
+const winnerInclude = {
+  customer: { select: { name: true, phone: true } },
+  ticket: { select: { number: true } },
+} as const;
+
+/** The owner's list, newest first, with totals and the winners once drawn. */
 export async function luckyDrawAdminList(shopId: string) {
-  const list = await prisma.luckyDraw.findMany({ where: { shopId }, orderBy: { startsAt: "desc" }, take: 50 });
-  const sums = await totals(list.map((d) => d.id));
-  const ticketIds = list.flatMap((d) => (d.winningTicketId ? [d.winningTicketId] : []));
-  const winIds = list.flatMap((d) => (d.winId ? [d.winId] : []));
-  const [winners, wins] = await Promise.all([
-    ticketIds.length ? prisma.luckyDrawTicket.findMany({ where: { id: { in: ticketIds } }, include: { customer: { select: { name: true, phone: true } } } }) : [],
-    winIds.length ? prisma.win.findMany({ where: { id: { in: winIds } }, select: { id: true, claimCode: true, status: true } }) : [],
+  const list = await prisma.luckyDraw.findMany({ where: { shopId }, include: drawInclude, orderBy: { startsAt: "desc" }, take: 50 });
+  const ids = list.map((d) => d.id);
+  const [sums, winners] = await Promise.all([
+    totals(ids),
+    ids.length ? prisma.luckyDrawWinner.findMany({ where: { drawId: { in: ids } }, include: winnerInclude, orderBy: { revealOrder: "asc" } }) : [],
   ]);
-  return list.map((d) => {
-    const ticket = winners.find((w) => w.id === d.winningTicketId);
-    const win = wins.find((w) => w.id === d.winId);
-    return {
-      ...open(d),
-      targetAmount: d.targetAmount,
-      drawNeedsTarget: d.drawNeedsTarget,
-      status: luckyDrawStatus(d) as LuckyDrawStatus,
-      ...sums.get(d.id)!,
-      winner: ticket
-        ? { name: ticket.customer.name, phone: ticket.customer.phone, ticketNo: ticket.number, claimCode: win?.claimCode ?? null, claimed: win?.status === "REDEEMED" }
-        : null,
-    };
-  });
+  const winIds = winners.map((w) => w.winId);
+  const wins = winIds.length ? await prisma.win.findMany({ where: { id: { in: winIds } }, select: { id: true, claimCode: true, status: true } }) : [];
+  return list.map((d) => ({
+    ...open(d),
+    targetAmount: d.targetAmount,
+    drawNeedsTarget: d.drawNeedsTarget,
+    oneWinPerCustomer: d.oneWinPerCustomer,
+    status: luckyDrawStatus(d) as LuckyDrawStatus,
+    drawnAt: d.drawnAt?.toISOString() ?? null,
+    ...sums.get(d.id)!,
+    winners: winners
+      .filter((w) => w.drawId === d.id)
+      .map((w) => {
+        const win = wins.find((x) => x.id === w.winId);
+        return {
+          prizeId: w.prizeId,
+          revealOrder: w.revealOrder,
+          name: w.customer.name,
+          phone: w.customer.phone,
+          maskedPhone: maskPhone(w.customer.phone),
+          ticketNo: w.ticket.number,
+          claimCode: win?.claimCode ?? null,
+          claimed: win?.status === "REDEEMED",
+        };
+      }),
+  }));
 }
 
 export type LuckyDrawAdminItem = Awaited<ReturnType<typeof luckyDrawAdminList>>[number];
@@ -170,37 +207,82 @@ export async function findLuckyDraw(shopId: string, id: string) {
   return d;
 }
 
-/** Draws one ticket at random for the prize, once the draw has ended. */
+/** A fair shuffle with the system's secure random numbers. */
+function shuffle<T>(items: T[]) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [items[i], items[j]] = [items[j]!, items[i]!];
+  }
+  return items;
+}
+
+/**
+ * Draws the winners, once the draw has ended: every ticket has the same chance, the top prize is
+ * drawn first, and (if set) a customer wins only once. When there are fewer tickets or customers
+ * than prizes, the lower prizes stay without a winner. The result is stored before anything shows
+ * it, so the draw show only replays it.
+ */
 export async function runLuckyDraw(shopId: string, id: string) {
   const d = await findLuckyDraw(shopId, id);
   const status = luckyDrawStatus(d);
-  if (status === "drawn") throw new HttpError(409, "The winner was already drawn", "DRAW_DONE");
+  if (status === "drawn") throw new HttpError(409, "The winners were already drawn", "DRAW_DONE");
   if (status !== "ended") throw new HttpError(409, "The draw opens when the lucky draw ends", "DRAW_NOT_ENDED");
   if (d.drawNeedsTarget && d.targetAmount) {
     const sum = await prisma.luckyDrawBill.aggregate({ where: { drawId: d.id }, _sum: { amount: true } });
     if ((sum._sum.amount ?? 0) < d.targetAmount) throw new HttpError(409, "The turnover target wasn't reached, so there is no draw", "DRAW_TARGET_MISSED");
   }
-  const count = await prisma.luckyDrawTicket.count({ where: { drawId: d.id } });
-  if (!count) throw new HttpError(409, "No tickets were given in this lucky draw", "DRAW_NO_TICKETS");
 
-  const win = await prisma.$transaction(async (tx) => {
-    const [ticket] = await tx.luckyDrawTicket.findMany({ where: { drawId: d.id }, orderBy: { number: "asc" }, skip: randomInt(count), take: 1 });
-    if (!ticket) throw new HttpError(409, "No tickets were given in this lucky draw", "DRAW_NO_TICKETS");
-    // Only one draw can win the race to set drawnAt.
-    const claimed = await tx.luckyDraw.updateMany({ where: { id: d.id, drawnAt: null }, data: { drawnAt: new Date(), winningTicketId: ticket.id } });
-    if (claimed.count === 0) throw new HttpError(409, "The winner was already drawn", "DRAW_DONE");
-    const created = await createWin(tx, {
-      shopId,
-      customerId: ticket.customerId,
-      source: "LUCKY_DRAW",
-      sourceId: ticket.id,
-      rewardTitle: d.prize,
-      expiryDays: null,
-    });
-    await tx.luckyDraw.update({ where: { id: d.id }, data: { winId: created.id } });
-    return created;
-  });
-  await announceWin("win.created", win.id);
+  const winIds = await prisma.$transaction(
+    async (tx) => {
+      // Only one draw can win the race to set drawnAt.
+      const claimed = await tx.luckyDraw.updateMany({ where: { id: d.id, drawnAt: null }, data: { drawnAt: new Date() } });
+      if (claimed.count === 0) throw new HttpError(409, "The winners were already drawn", "DRAW_DONE");
+      const [prizes, tickets] = await Promise.all([
+        tx.luckyDrawPrize.findMany({ where: { drawId: d.id }, orderBy: { rank: "asc" } }),
+        tx.luckyDrawTicket.findMany({ where: { drawId: d.id }, select: { id: true, customerId: true } }),
+      ]);
+      if (!tickets.length) throw new HttpError(409, "No tickets were given in this lucky draw", "DRAW_NO_TICKETS");
+      if (!prizes.length) throw new HttpError(409, "Add a prize first", "DRAW_NO_PRIZES");
+
+      const slots = prizes.flatMap((p) => Array.from({ length: p.quantity }, () => p));
+      const picks: { prize: LuckyDrawPrize; ticket: (typeof tickets)[number] }[] = [];
+      const won = new Set<string>();
+      for (const ticket of shuffle(tickets)) {
+        if (picks.length === slots.length) break;
+        if (d.oneWinPerCustomer && won.has(ticket.customerId)) continue;
+        won.add(ticket.customerId);
+        picks.push({ prize: slots[picks.length]!, ticket });
+      }
+
+      const ids: string[] = [];
+      for (const [i, pick] of picks.entries()) {
+        const win = await createWin(tx, {
+          shopId,
+          customerId: pick.ticket.customerId,
+          source: "LUCKY_DRAW",
+          sourceId: pick.ticket.id,
+          rewardTitle: prizeText(prizeOut(pick.prize), "en"),
+          imageUrl: pick.prize.imageUrl,
+          expiryDays: null,
+        });
+        await tx.luckyDrawWinner.create({
+          data: {
+            drawId: d.id,
+            prizeId: pick.prize.id,
+            ticketId: pick.ticket.id,
+            customerId: pick.ticket.customerId,
+            winId: win.id,
+            // The show goes from the smallest prize up to the top prize.
+            revealOrder: picks.length - i,
+          },
+        });
+        ids.push(win.id);
+      }
+      return ids;
+    },
+    { timeout: 20_000 },
+  );
+  for (const winId of winIds) await announceWin("win.created", winId);
 }
 
 /** Draws a customer should see: running ones, upcoming ones, and ended ones for a week after. */
@@ -209,28 +291,30 @@ export async function publicLuckyDraws(shop: Shop, customerId: string | null): P
   const now = Date.now();
   const list = await prisma.luckyDraw.findMany({
     where: { shopId: shop.id, endsAt: { gt: new Date(now - SHOW_ENDED_MS) } },
+    include: drawInclude,
     orderBy: { startsAt: "asc" },
   });
   if (!list.length) return [];
   const ids = list.map((d) => d.id);
-  const ticketIds = list.flatMap((d) => (d.winningTicketId ? [d.winningTicketId] : []));
   const [mine, winners] = await Promise.all([
     customerId
       ? prisma.luckyDrawTicket.findMany({ where: { customerId, drawId: { in: ids } }, orderBy: { number: "asc" }, select: { drawId: true, number: true } })
       : [],
-    ticketIds.length ? prisma.luckyDrawTicket.findMany({ where: { id: { in: ticketIds } }, include: { customer: { select: { name: true } } } }) : [],
+    prisma.luckyDrawWinner.findMany({ where: { drawId: { in: ids } }, include: winnerInclude, orderBy: { revealOrder: "desc" } }),
   ]);
-  return list.map((d) => {
-    const ticket = winners.find((w) => w.id === d.winningTicketId);
-    return {
-      ...open(d),
-      // Stopped early: the customer sees the day it really ended.
-      ...(d.stoppedAt ? { endDate: localDay(d.stoppedAt) } : {}),
-      status: luckyDrawStatus(d, now),
-      myTickets: mine.filter((m) => m.drawId === d.id).map((m) => m.number),
-      winner: ticket
-        ? { firstName: ticket.customer.name.trim().split(/\s+/)[0] ?? "", ticketNo: ticket.number, mine: ticket.customerId === customerId }
-        : null,
-    };
-  });
+  return list.map((d) => ({
+    ...open(d),
+    // Stopped early: the customer sees the day it really ended.
+    ...(d.stoppedAt ? { endDate: localDay(d.stoppedAt) } : {}),
+    status: luckyDrawStatus(d, now),
+    myTickets: mine.filter((m) => m.drawId === d.id).map((m) => m.number),
+    winners: winners
+      .filter((w) => w.drawId === d.id)
+      .map((w) => ({
+        prizeId: w.prizeId,
+        firstName: w.customer.name.trim().split(/\s+/)[0] ?? "",
+        ticketNo: w.ticket.number,
+        mine: w.customerId === customerId,
+      })),
+  }));
 }

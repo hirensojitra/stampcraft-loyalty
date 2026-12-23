@@ -2,6 +2,7 @@
 
 import { ChevronRight, Tickets, Trophy } from "lucide-react";
 import { formatINR } from "@/lib/billing-shared";
+import { prizeText, winnerCount } from "@/lib/lucky-draw-input";
 import type { PublicLuckyDraw } from "@/lib/types";
 import { useI18n } from "../i18n-provider";
 import { Notice, cx } from "../ui";
@@ -16,7 +17,12 @@ function useDrawText() {
   const { t, lang } = useI18n();
   return {
     title: (d: PublicLuckyDraw) => (lang === "gu" && d.titleGu ? d.titleGu : d.title),
-    prize: (d: PublicLuckyDraw) => (lang === "gu" && d.prizeGu ? d.prizeGu : d.prize),
+    /** The top prize, plus "and N more prizes" when there are others. */
+    prize: (d: PublicLuckyDraw) => {
+      const top = d.prizes[0] ? prizeText(d.prizes[0], lang) : "";
+      const more = winnerCount(d.prizes) - 1;
+      return more > 0 ? t("draw.c.andMore", { prize: top, n: more }) : top;
+    },
     rule: (d: PublicLuckyDraw) =>
       d.perAmount
         ? t("draw.rulePer", { min: formatINR(d.minBill), per: formatINR(d.perAmount), max: d.maxTicketsPerBill })
@@ -24,7 +30,7 @@ function useDrawText() {
   };
 }
 
-/** The lucky-draw tab: each draw's prize, dates, how to get tickets, this customer's ticket numbers and the winner. */
+/** The lucky-draw tab: each draw's prizes, dates, how to get tickets, this customer's ticket numbers and the winners. */
 export function LuckyDrawTab({ draws }: { draws: PublicLuckyDraw[] }) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
@@ -35,6 +41,8 @@ export function LuckyDrawTab({ draws }: { draws: PublicLuckyDraw[] }) {
       {draws.map((d) => {
         const prize = text.prize(d);
         const extra = d.myTickets.length - SHOW_TICKETS;
+        const mine = d.winners.filter((w) => w.mine);
+        const won = new Set(mine.map((w) => w.ticketNo));
         return (
           <section key={d.id} className="ticket overflow-hidden px-5 py-5" aria-label={text.title(d)}>
             <div className="flex items-start gap-3">
@@ -54,6 +62,23 @@ export function LuckyDrawTab({ draws }: { draws: PublicLuckyDraw[] }) {
               </div>
             </div>
 
+            {d.prizes.length > 1 || d.prizes[0]?.quantity !== 1 || d.prizes[0]?.imageUrl ? (
+              <ol className="mt-4 flex flex-col gap-1.5" aria-label={t("draw.prizes")}>
+                {d.prizes.map((p) => (
+                  <li key={p.id} className={cx("flex items-center gap-2.5 rounded-xl bg-paper px-3 py-2 text-sm", gu)}>
+                    {p.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.imageUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+                    ) : (
+                      <span className="num flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent/[0.12] text-xs font-bold text-accent">#{p.rank}</span>
+                    )}
+                    <span className="min-w-0 flex-1 font-semibold">{prizeText(p, lang)}</span>
+                    {p.quantity > 1 ? <span className="num text-xs text-stone">{t("draw.c.winnersCount", { n: p.quantity })}</span> : null}
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+
             {d.status === "running" || d.status === "upcoming" ? (
               <p className={cx("mt-4 rounded-xl bg-paper px-3 py-2.5 text-sm", gu)}>
                 <span className="font-semibold">{t("draw.c.howTo")} </span>
@@ -61,10 +86,36 @@ export function LuckyDrawTab({ draws }: { draws: PublicLuckyDraw[] }) {
               </p>
             ) : null}
 
-            {d.winner ? (
-              <p className={cx("mt-4 rounded-xl bg-accent/[0.1] px-3 py-2.5 text-[15px] font-semibold", gu)}>
-                {d.winner.mine ? t("draw.c.youWon", { prize }) : t("draw.c.winner", { name: d.winner.firstName, n: d.winner.ticketNo })}
-              </p>
+            {d.winners.length ? (
+              <div className="mt-4">
+                {mine.map((w) => {
+                  const p = d.prizes.find((x) => x.id === w.prizeId);
+                  return (
+                    <p key={w.ticketNo} className={cx("mb-2 rounded-xl bg-accent px-3 py-2.5 text-[15px] font-semibold text-accent-ink", gu)}>
+                      {t("draw.c.youWon", { prize: p ? prizeText(p, lang) : "" })}
+                    </p>
+                  );
+                })}
+                <p className={cx("flex items-center gap-1.5 text-sm font-semibold", gu)}>
+                  <Trophy className="size-4 text-accent" aria-hidden />
+                  {t("draw.winners")}
+                </p>
+                <ol className="mt-2 flex flex-col gap-1">
+                  {d.winners.map((w) => {
+                    const p = d.prizes.find((x) => x.id === w.prizeId);
+                    return (
+                      <li key={w.ticketNo} className={cx("flex items-baseline gap-2 rounded-lg px-2 py-1 text-sm", w.mine && "bg-accent/[0.1]", gu)}>
+                        <span className="num w-8 shrink-0 text-xs font-bold text-accent">#{p?.rank}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="font-semibold">{p ? prizeText(p, lang) : ""}</span>
+                          <span className="text-stone"> · {w.mine ? t("draw.c.you") : w.firstName}</span>
+                        </span>
+                        <span className="num shrink-0 text-xs text-stone">#{w.ticketNo}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
             ) : d.status === "ended" ? (
               <p className={cx("mt-4 text-sm font-medium", gu)}>{t("draw.c.ended")}</p>
             ) : null}
@@ -82,7 +133,7 @@ export function LuckyDrawTab({ draws }: { draws: PublicLuckyDraw[] }) {
                         key={n}
                         className={cx(
                           "num rounded-lg border px-2.5 py-1 text-sm font-semibold",
-                          d.winner?.mine && d.winner.ticketNo === n ? "border-accent bg-accent text-accent-ink" : "border-dashed border-accent/50 bg-card",
+                          won.has(n) ? "border-accent bg-accent text-accent-ink" : "border-dashed border-accent/50 bg-card",
                         )}
                       >
                         #{n}
@@ -107,7 +158,7 @@ export function LuckyDrawTeaser({ draws, onOpen }: { draws: PublicLuckyDraw[]; o
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const text = useDrawText();
-  const d = draws.find((x) => x.status === "running") ?? draws.find((x) => x.winner?.mine);
+  const d = draws.find((x) => x.status === "running") ?? draws.find((x) => x.winners.some((w) => w.mine));
   if (!d) return null;
   return (
     <button

@@ -15,3 +15,9 @@ export function waLink(phone: string, text?: string): string {
   const base = `https://wa.me/91${phone}`;
   return text ? `${base}?text=${encodeURIComponent(text)}` : base;
 }
+
+/** "98•••••210": enough for a winner to recognise their number, not enough to call it. */
+export function maskPhone(phone: string): string {
+  const d = phone.replace(/\D/g, "").slice(-10);
+  return d.length < 6 ? "••••" : `${d.slice(0, 2)}•••••${d.slice(-3)}`;
+}

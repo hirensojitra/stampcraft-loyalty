@@ -4,7 +4,7 @@ import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireOwner } from "@/lib/auth";
 import { assertCanEdit } from "@/lib/billing";
 import { luckyDrawSchema, luckyDrawStatus, MAX_DRAW_DAYS } from "@/lib/lucky-draw-input";
-import { luckyDrawAdminList, luckyDrawData, findLuckyDraw } from "@/lib/lucky-draw";
+import { luckyDrawAdminList, luckyDrawData, findLuckyDraw, prizeRows } from "@/lib/lucky-draw";
 
 export const runtime = "nodejs";
 
@@ -20,7 +20,7 @@ export const PATCH = handle(async (req: Request, ctx: Ctx) => {
   await assertCanEdit(user.shopId);
   const c = await findLuckyDraw(user.shopId, id);
   const status = luckyDrawStatus(c);
-  if (status === "drawn") throw new HttpError(409, "The winner was already drawn", "DRAW_DONE");
+  if (status === "drawn") throw new HttpError(409, "The winners were already drawn", "DRAW_DONE");
 
   if ("action" in body) {
     if (status !== "running" && status !== "upcoming") throw new HttpError(409, "This lucky draw has already ended", "VALIDATION");
@@ -33,7 +33,11 @@ export const PATCH = handle(async (req: Request, ctx: Ctx) => {
     // Once tickets are out, the start can't move later than the first bill.
     const first = await prisma.luckyDrawBill.findFirst({ where: { drawId: id }, orderBy: { createdAt: "asc" }, select: { createdAt: true } });
     if (first && data.startsAt > first.createdAt) throw new HttpError(400, "Bills were already counted, so the start date can't move later", "VALIDATION");
-    await prisma.luckyDraw.update({ where: { id }, data });
+    // Prizes are only fixed at the draw, so until then the list is simply replaced.
+    await prisma.$transaction([
+      prisma.luckyDrawPrize.deleteMany({ where: { drawId: id } }),
+      prisma.luckyDraw.update({ where: { id }, data: { ...data, prizes: { create: prizeRows(body.prizes) } } }),
+    ]);
   }
   return json({ draws: await luckyDrawAdminList(user.shopId) });
 });

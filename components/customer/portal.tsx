@@ -259,7 +259,13 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
             <MenuView menu={view.menu} />
           ) : !verified ? (
             <>
-              {view.offers[0] ? <JoinPitch offer={view.offers[0]} /> : null}
+              {activeTab === "luckyDraw" && view.luckyDraws.length ? (
+                <div className="mb-4">
+                  <LuckyDrawTab draws={view.luckyDraws} />
+                </div>
+              ) : view.offers[0] ? (
+                <JoinPitch offer={view.offers[0]} />
+              ) : null}
               <div className="ticket px-5 py-6">
                 <VerifyForm slug={shop.slug} onVerified={applyView} />
               </div>
