@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { createCustomer } from "./new-customer";
 import { HttpError } from "./http";
 import { cooldownRemaining, expireStale } from "./stamps";
+import { openChoice, settleDueChoices } from "./visits";
 import { toCardState, toPublicOffer, toPublicShop } from "./serialize";
 import { expireWins, recentWinners, toWinItem } from "./wins";
 import { expireScratchCards } from "./scratch";
@@ -105,6 +106,7 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
     wins: [],
     scratchCards: [],
     luckyDraws: [],
+    choice: null,
     winners: [],
     scratchRules: null,
   };
@@ -127,10 +129,13 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
   }
   const hasReviewLink = Boolean(view.shop.socialLinks.googleReview);
 
-  const customer = await prisma.customer.findUnique({
-    where: { shopId_phone: { shopId: shop.id, phone: session.phone } },
-    include: { cards: true },
-  });
+  // Card choices past their 12 hours get their stamp before the page shows the cards.
+  void settleDueChoices();
+  const found = await prisma.customer.findUnique({ where: { shopId_phone: { shopId: shop.id, phone: session.phone } }, select: { id: true } });
+  if (found) await settleDueChoices(found.id);
+  const customer = found
+    ? await prisma.customer.findUnique({ where: { id: found.id }, include: { cards: true } })
+    : null;
   view.luckyDraws = await publicLuckyDraws(shop, customer?.id ?? null);
 
   view.customer = {
@@ -156,6 +161,7 @@ export async function buildCustomerView(slug: string, session: CustomerClaims | 
   });
 
   for (const card of customer.cards) view.cards[card.offerId] = toCardState(card);
+  view.choice = view.shop.modules.stamp ? await openChoice(customer.id) : null;
   await expireWins({ customerId: customer.id });
   if (view.shop.modules.scratch) await expireScratchCards({ customerId: customer.id });
   const [wins, scratch] = await Promise.all([

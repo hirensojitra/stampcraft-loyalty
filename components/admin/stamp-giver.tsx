@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Check, Gift, Hourglass, ShieldAlert, Sparkles, Stamp, Tickets } from "lucide-react";
-import { formatDuration } from "@/lib/api-client";
+import { BadgeCheck, Check, Gift, Hourglass, ReceiptText, ShieldAlert, Smartphone, Sparkles, Stamp, Tickets } from "lucide-react";
+import { api, formatDuration } from "@/lib/api-client";
 import { formatRupees } from "@/lib/stamp-rules";
 import { ticketRange } from "@/lib/lucky-draw-input";
 import type { CardState, DrawTicketsGiven, WinItem } from "@/lib/types";
@@ -33,17 +33,40 @@ export interface GivenStamp {
   drawTickets: DrawTicketsGiven[];
 }
 
+/** A visit with no stamp yet: the bill only, or the customer picks the card on their phone. */
+export interface VisitDoneInfo {
+  id: string;
+  kind: "BILL" | "CHOICE";
+  offerIds: string[];
+  until: string | null;
+  scratchCards: number;
+  drawTickets: DrawTicketsGiven[];
+}
+
 export interface StampsDone {
   customerName: string;
   stamps: GivenStamp[];
+  visit?: VisitDoneInfo | null;
 }
 
 export interface GiveRequest {
+  /** "cards": stamp offerIds; "choose": the customer picks on their phone; "billOnly": record the bill. */
+  mode: "cards" | "choose" | "billOnly";
   offerIds: string[];
   billAmount: number | null;
   key: string;
   overrideReason: string | null;
 }
+
+/** Takes back what the counter just did: the visit, or each stamp. */
+export async function undoDone(done: StampsDone) {
+  if (done.visit) await api(`/api/merchant/visits/${done.visit.id}/undo`, { body: {} });
+  for (const stamp of done.stamps) await api(`/api/merchant/requests/${stamp.requestId}/undo`, { body: {} });
+}
+
+/** True when the card can take a stamp on this bill: ready, or a bill above its "no wait" amount. */
+export const canStampOn = (c: CounterCard, bill: number | null) =>
+  c.status === "ready" || (c.status === "wait" && c.instantAmount != null && bill != null && bill > c.instantAmount);
 
 /** A fresh id per tap, so the server stamps once even if the request is sent twice. */
 export const newStampKey = () =>
@@ -51,8 +74,10 @@ export const newStampKey = () =>
 
 /**
  * The shared "who, which card, what bill" form used after a PIN and on the number screen.
- * One bill stamps one card unless the shop chose "all ready cards"; with two or more ready
- * cards nothing is picked for the staff in one-card mode, so the right card is a conscious choice.
+ * One bill stamps one card unless the shop chose "all ready cards". With two or more ready cards
+ * in one-card mode the customer picks the card on their phone (staff may tap the card the customer
+ * names instead). With no card ready, staff record the bill only: the visit, its scratch card and
+ * its lucky-draw tickets still count. A bill above a card's "no wait" amount makes it ready.
  */
 export function StampGiver({
   customer,
@@ -82,8 +107,8 @@ export function StampGiver({
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const multi = stampsPerBill === "ALL";
-  const ready = cards.filter((c) => c.status === "ready");
-  const [picked, setPicked] = useState<string[]>(() => (multi ? ready.map((c) => c.id) : ready.length === 1 ? [ready[0].id] : []));
+  /** The staff's own pick; null follows the default (every ready card, the only one, or the customer's choice). */
+  const [picked, setPickedRaw] = useState<string[] | null>(null);
   const [bill, setBill] = useState("");
   const [confirmed, setConfirmed] = useState(!confirmCustomer);
   const [overriding, setOverriding] = useState(false);
@@ -97,12 +122,24 @@ export function StampGiver({
   }, []);
 
   const title = (c: { title: string; titleGu: string | null }) => (lang === "gu" && c.titleGu ? c.titleGu : c.title);
-  const selectable = (c: CounterCard) => c.status === "ready" || (overriding && c.status === "wait");
   const billNumber = bill ? Number(bill) : null;
-  const chosen = cards.filter((c) => picked.includes(c.id));
-  const instant = chosen.find((c) => c.instantAmount != null)?.instantAmount ?? null;
+  const selectable = (c: CounterCard) => canStampOn(c, billNumber) || (overriding && c.status === "wait");
+  const ready = cards.filter(selectable);
+  // The staff's pick, minus cards this bill can't stamp (the bill was changed).
+  const own = picked?.filter((id) => ready.some((c) => c.id === id)) ?? null;
+  const customerPicks = !overriding && !multi && ready.length > 1 && !own?.length;
+  const ids = own?.length || (picked && multi) ? own! : multi ? ready.map((c) => c.id) : ready.length === 1 ? [ready[0]!.id] : [];
+  const mode: GiveRequest["mode"] = !ready.length && !overriding ? "billOnly" : customerPicks ? "choose" : "cards";
+  const chosen = cards.filter((c) => ids.includes(c.id));
+  const instant = cards.filter((c) => c.status === "wait" && c.instantAmount != null).map((c) => c.instantAmount!).sort((a, b) => a - b)[0] ?? null;
   const reasonOk = !overriding || reason.trim().length >= 3;
-  const canGive = chosen.length > 0 && confirmed && reasonOk && (!billRequired || overriding || (billNumber ?? 0) > 0);
+  const hasBill = (billNumber ?? 0) > 0;
+  const canGive =
+    confirmed &&
+    reasonOk &&
+    (mode === "billOnly" ? hasBill : (mode === "choose" || chosen.length > 0) && (!billRequired || overriding || hasBill));
+
+  const setPicked = (fn: (p: string[]) => string[]) => setPickedRaw((p) => fn(p ?? ids));
 
   function toggle(c: CounterCard) {
     if (!selectable(c)) return;
@@ -112,7 +149,13 @@ export function StampGiver({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!canGive || giving) return;
-    onGive({ offerIds: picked, billAmount: billNumber || null, key: keyRef.current, overrideReason: overriding ? reason.trim() : null });
+    onGive({
+      mode,
+      offerIds: mode === "cards" ? ids : [],
+      billAmount: billNumber || null,
+      key: keyRef.current,
+      overrideReason: overriding ? reason.trim() : null,
+    });
   }
 
   // A refused stamp may be fixed and sent again: that's a new tap.
@@ -156,8 +199,35 @@ export function StampGiver({
         </legend>
         {cards.length > 1 ? <p className={cx("-mt-1 mb-2 text-xs text-stone", gu)}>{t(multi ? "stamp.ruleAll" : "stamp.ruleOne")}</p> : null}
         <div role={multi ? "group" : "radiogroup"} className="flex flex-col gap-2">
+          {!multi && !overriding && ready.length > 1 ? (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={customerPicks}
+              onClick={() => setPickedRaw([])}
+              className={cx(
+                "flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
+                customerPicks ? "border-accent bg-accent/[0.08] ring-1 ring-accent" : "border-line bg-card hover:border-line-strong",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cx(
+                  "grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors",
+                  customerPicks ? "border-accent bg-accent text-accent-ink" : "border-line-strong",
+                )}
+              >
+                {customerPicks ? <Check className="size-3" strokeWidth={3} /> : null}
+              </span>
+              <Smartphone className="size-5 shrink-0 text-accent" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className={cx("block text-[15px] font-semibold", gu)}>{t("stamp.customerPicks")}</span>
+                <span className={cx("mt-0.5 block text-xs text-stone", gu)}>{t("stamp.customerPicksHint")}</span>
+              </span>
+            </button>
+          ) : null}
           {cards.map((c) => {
-            const selected = picked.includes(c.id);
+            const selected = !customerPicks && ids.includes(c.id);
             const can = selectable(c);
             return (
               <button
@@ -192,7 +262,9 @@ export function StampGiver({
                     <span className={cx("num shrink-0 text-xs text-stone", gu)}>{t("counter.stamps", { n: c.stamps, total: c.totalStamps })}</span>
                   </span>
                 </span>
-                {c.status === "wait" ? (
+                {c.status === "wait" && can && !overriding ? (
+                  <span className={cx("num shrink-0 text-xs font-semibold text-approve", gu)}>{t("stamp.bigBill")}</span>
+                ) : c.status === "wait" ? (
                   <span className={cx("num flex shrink-0 items-center gap-1 text-xs font-medium text-stone", gu)}>
                     <Hourglass className="size-3.5" aria-hidden />
                     {t("counter.statusWait", { time: formatDuration(c.waitSeconds) })}
@@ -204,27 +276,27 @@ export function StampGiver({
             );
           })}
         </div>
-        {!ready.length && !overriding ? <Notice className={cx("mt-3", gu)}>{t("counter.noneReady")}</Notice> : null}
+        {!ready.length && !overriding ? <Notice className={cx("mt-3", gu)}>{t("stamp.billOnlyHint")}</Notice> : null}
       </fieldset>
 
       <label className="flex flex-col gap-1.5">
         <span className={cx("text-sm font-medium", gu)}>
           {t("counter.bill")}{" "}
-          <span className="font-normal text-stone">{billRequired && !overriding ? `· ${t("counter.billRequired")}` : `(${t("common.optional")})`}</span>
+          <span className="font-normal text-stone">{mode === "billOnly" ? `· ${t("stamp.billNeeded")}` : billRequired && !overriding ? `· ${t("counter.billRequired")}` : `(${t("common.optional")})`}</span>
         </span>
         <input
           ref={billRef}
           inputMode="numeric"
           value={bill}
           onChange={(e) => setBill(e.target.value.replace(/[^\d]/g, "").slice(0, 8))}
-          required={billRequired && !overriding}
+          required={(billRequired && !overriding) || mode === "billOnly"}
           placeholder="₹"
           aria-label={t("counter.bill")}
           className="num h-14 rounded-xl border border-line bg-card px-4 text-xl font-semibold focus:border-ink focus:outline-none"
         />
-        {instant != null ? (
+        {instant != null && !overriding ? (
           <span className={cx("num text-xs", (billNumber ?? 0) > instant ? "font-medium text-approve" : "text-stone", gu)}>
-            {(billNumber ?? 0) > instant ? t("queue.instantOn") : t("queue.instantHint", { amount: formatRupees(instant) })}
+            {(billNumber ?? 0) > instant ? t("stamp.bigBillOn") : t("stamp.bigBillHint", { amount: formatRupees(instant) })}
           </span>
         ) : null}
       </label>
@@ -249,7 +321,7 @@ export function StampGiver({
               onClick={() => {
                 setOverriding(false);
                 setReason("");
-                setPicked((p) => p.filter((id) => cards.find((c) => c.id === id)?.status === "ready"));
+                setPickedRaw(null);
               }}
               className={cx("self-start text-sm font-medium text-stone underline underline-offset-4", gu)}
             >
@@ -271,8 +343,16 @@ export function StampGiver({
 
       <div className="flex gap-3">
         <Button type="submit" size="lg" variant="accent" className="flex-1" loading={giving} disabled={!canGive}>
-          <Stamp className="size-5" aria-hidden />
-          <span className={gu}>{chosen.length > 1 ? t("stamp.giveN", { n: chosen.length }) : t("counter.give")}</span>
+          {mode === "billOnly" ? <ReceiptText className="size-5" aria-hidden /> : mode === "choose" ? <Smartphone className="size-5" aria-hidden /> : <Stamp className="size-5" aria-hidden />}
+          <span className={gu}>
+            {mode === "billOnly"
+              ? t("stamp.billOnly")
+              : mode === "choose"
+                ? t("stamp.giveChoose")
+                : chosen.length > 1
+                  ? t("stamp.giveN", { n: chosen.length })
+                  : t("counter.give")}
+          </span>
         </Button>
         <Button type="button" size="lg" variant="secondary" onClick={onCancel}>
           <span className={gu}>{t("counter.cancel")}</span>
@@ -297,12 +377,28 @@ export function StampDoneView({
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const title = (s: GivenStamp) => (lang === "gu" && s.offerTitleGu ? s.offerTitleGu : s.offerTitle);
+  const visit = done.visit ?? null;
+  const scratch = done.stamps.some((s) => s.scratchCards > 0) || (visit?.scratchCards ?? 0) > 0;
+  const tickets = [...done.stamps.flatMap((s) => s.drawTickets ?? []), ...(visit?.drawTickets ?? [])];
   return (
     <div className="flex flex-col items-center py-2 text-center" role="status">
       <span className="pin-pop flex size-16 items-center justify-center rounded-full bg-approve text-white shadow-lg">
-        <Check className="size-9" strokeWidth={3} aria-hidden />
+        {visit?.kind === "CHOICE" ? (
+          <Smartphone className="size-8" aria-hidden />
+        ) : visit ? (
+          <ReceiptText className="size-8" aria-hidden />
+        ) : (
+          <Check className="size-9" strokeWidth={3} aria-hidden />
+        )}
       </span>
-      <p className={cx("mt-4 text-xl font-semibold", gu)}>{t("counter.done", { name: done.customerName })}</p>
+      <p className={cx("mt-4 text-xl font-semibold", gu)}>
+        {visit?.kind === "CHOICE"
+          ? t("counter.doneChoice", { name: done.customerName })
+          : visit
+            ? t("counter.doneBill", { name: done.customerName })
+            : t("counter.done", { name: done.customerName })}
+      </p>
+      {visit?.kind === "CHOICE" ? <p className={cx("mt-1 max-w-sm text-[15px] text-stone", gu)}>{t("counter.doneChoiceHint")}</p> : null}
       {done.stamps.map((s) => (
         <p key={s.requestId} className={cx("num mt-1 text-[15px] text-stone", gu)}>
           {t("counter.doneCard", { n: s.card.currentStamps, total: s.totalStamps, card: title(s) })}
@@ -314,13 +410,13 @@ export function StampDoneView({
           {t("counter.doneWin", { reward: w.rewardTitle })}
         </p>
       ))}
-      {done.stamps.some((s) => s.scratchCards > 0) ? (
+      {scratch ? (
         <p className={cx("mt-2 flex items-center gap-2 text-sm font-medium text-stone", gu)}>
           <Sparkles className="size-4" aria-hidden />
           {t("counter.doneScratch")}
         </p>
       ) : null}
-      {done.stamps.flatMap((s) => s.drawTickets ?? []).map((g) => (
+      {tickets.map((g) => (
         <p key={g.drawId} className={cx("mt-2 flex items-center gap-2 text-sm font-semibold text-accent", gu)}>
           <Tickets className="size-4" aria-hidden />
           {t("draw.counterGot", { n: g.last - g.first + 1, range: ticketRange(g.first, g.last) })}

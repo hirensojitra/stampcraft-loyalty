@@ -8,7 +8,7 @@ import { SourceBadge, spacedCode } from "./winners";
 import { useI18n } from "../i18n-provider";
 import { Button, Field, Input, Notice, cx, useToast } from "../ui";
 import { announceCounterChange } from "./counter-overview";
-import { StampDoneView, StampGiver, type CounterCard, type GiveRequest, type StampsDone } from "./stamp-giver";
+import { StampDoneView, StampGiver, undoDone, type CounterCard, type GiveRequest, type StampsDone } from "./stamp-giver";
 
 interface LookupResult {
   phone: string;
@@ -126,7 +126,7 @@ export function CounterLookup() {
     if (!done) return;
     setUndoing(true);
     try {
-      for (const stamp of done.stamps) await api<{ card: CardState | null }>(`/api/merchant/requests/${stamp.requestId}/undo`, { body: {} });
+      await undoDone(done);
       toast(t("lookup.undone"), "success");
       announceCounterChange();
       await find(result?.phone);

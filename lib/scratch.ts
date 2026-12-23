@@ -42,12 +42,21 @@ async function pickPrize(tx: Prisma.TransactionClient, shopId: string) {
  */
 export async function grantScratchCards(
   tx: Prisma.TransactionClient,
-  args: { shop: Shop; customerId: string; requestId: string; from: number; to: number },
+  args: {
+    shop: Shop;
+    customerId: string;
+    /** The stamp, or the counter visit, that gave the cards (undoing it takes them back). */
+    requestId: string;
+    from: number;
+    to: number;
+    /** false: no card for the visit (the visit already got one). */
+    visit?: boolean;
+  },
 ): Promise<number> {
   const { shop, customerId, requestId } = args;
   if (!scratchOn(shop)) return 0;
   const reasons: ("visit" | "bonus")[] = [];
-  if (shop.scratchPerVisit) {
+  if (shop.scratchPerVisit && args.visit !== false) {
     let allowed = true;
     if (shop.scratchLimitCount > 0) {
       const period = PERIOD_MS[shop.scratchLimitPeriod === "week" ? "week" : "day"];

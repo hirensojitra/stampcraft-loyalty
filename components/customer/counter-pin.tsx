@@ -2,43 +2,45 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Hourglass, KeyRound, Maximize2, ShieldCheck, X } from "lucide-react";
-import { ApiError, api, formatDuration } from "@/lib/api-client";
+import { KeyRound, Maximize2, ShieldCheck, X } from "lucide-react";
+import { ApiError, api } from "@/lib/api-client";
 import { useI18n } from "../i18n-provider";
 import { cx, useMounted, useNow, useScrollLock } from "../ui";
 
 interface PinView {
   pin: string | null;
   expiresAt: string | null;
-  nextIn: number | null;
-  reason: "wait" | "full" | "off" | null;
+  /** "off": the shop isn't giving stamps (older servers also sent "wait" and "full"). */
+  reason: "off" | "wait" | "full" | null;
   /** Cards this PIN can stamp now (older servers don't send it). */
   readyCards?: { title: string; titleGu: string | null }[];
   stampsPerBill?: "ONE" | "ALL";
 }
 
 const PIN_SECONDS = 300;
+
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /**
- * The customer's counter PIN. Shown only while one of their cards can take a stamp; it
- * changes every 5 minutes, and a new one comes after each stamp.
+ * The customer's counter PIN: a "Get PIN" button, and the PIN for 5 minutes once tapped. The PIN
+ * goes after a stamp or a recorded bill, and the button comes back. It works even when every
+ * card is waiting: the bill still counts, and a big bill can still give a stamp.
  */
 export function CounterPin({ slug, version }: { slug: string; version: number }) {
   const { t, lang } = useI18n();
   const gu = lang === "gu" ? "font-gu" : "";
   const now = useNow(1000);
-  const mounted = useMounted();
-  const [view, setView] = useState<(PinView & { at: number }) | null>(null);
+  const [view, setView] = useState<PinView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [making, setMaking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const loading = useRef(false);
 
   const load = useCallback(async () => {
     if (loading.current) return;
     loading.current = true;
     try {
-      const res = await api<PinView>(`/api/public/shops/${slug}/pin`);
-      setView({ ...res, at: Date.now() });
+      setView(await api<PinView>(`/api/public/shops/${slug}/pin`));
       setFailed(false);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) setFailed(true);
@@ -47,7 +49,20 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
     }
   }, [slug]);
 
-  // Load now, after every stamp (version), and when the phone comes back to the page.
+  async function make() {
+    setMaking(true);
+    setError(null);
+    try {
+      setView(await api<PinView>(`/api/public/shops/${slug}/pin`, { method: "POST", body: {} }));
+      if ("vibrate" in navigator) navigator.vibrate?.(20);
+    } catch (err) {
+      setError(err instanceof ApiError && err.dictKey ? t(err.dictKey) : t("err.generic"));
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  // Load now, after every stamp or bill (version), and when the phone comes back to the page.
   useEffect(() => {
     void load();
   }, [load, version]);
@@ -58,12 +73,10 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
   }, [load]);
 
   const secondsLeft = view?.expiresAt ? Math.max(0, (Date.parse(view.expiresAt) - now) / 1000) : null;
-  const waitLeft = view?.nextIn != null ? Math.max(0, view.nextIn - (now - view.at) / 1000) : null;
-
-  // Time for a new PIN, or the wait is over: ask again.
+  // The PIN ran out: back to the button.
   useEffect(() => {
-    if ((secondsLeft !== null && secondsLeft <= 1) || (waitLeft !== null && waitLeft <= 0)) void load();
-  }, [secondsLeft !== null && secondsLeft <= 1, waitLeft !== null && waitLeft <= 0, load]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (secondsLeft !== null && secondsLeft <= 1) void load();
+  }, [secondsLeft !== null && secondsLeft <= 1, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed && !view) {
     return (
@@ -75,33 +88,44 @@ export function CounterPin({ slug, version }: { slug: string; version: number })
       </div>
     );
   }
+  if (view?.reason === "off") return null;
 
-  // No PIN: the next stamp isn't due yet, or nothing can take a stamp.
-  if (view && !view.pin) {
-    if (view.reason === "wait" && waitLeft !== null) {
-      return (
-        <div className="ticket flex items-center gap-3.5 px-4 py-4" role="status" data-pin-state="wait">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-            <Hourglass className="pin-sand size-5" aria-hidden />
+  if (!view?.pin) {
+    return (
+      <div className="flex flex-col gap-2" data-pin-state="button">
+        <button
+          type="button"
+          onClick={() => void make()}
+          disabled={making || !view}
+          className="pin-card relative flex w-full items-center gap-4 overflow-hidden rounded-[28px] px-5 py-5 text-left text-accent-ink shadow-[0_18px_40px_-22px_var(--accent)] transition active:scale-[0.98] disabled:opacity-80"
+        >
+          <span aria-hidden className="pin-blob pin-blob-a" />
+          <span className="relative flex size-14 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm">
+            {making ? <span className="size-6 animate-spin rounded-full border-[3px] border-current border-t-transparent" aria-hidden /> : <KeyRound className="size-7" aria-hidden />}
           </span>
-          <p className={cx("num text-[15px] font-medium leading-snug", gu)}>
-            {t("pin.nextIn", { time: mounted ? formatDuration(waitLeft) : "…" })}
-          </p>
-        </div>
-      );
-    }
-    return null;
+          <span className="relative min-w-0 flex-1">
+            <span className={cx("block text-xl font-bold tracking-tight", gu)}>{t("pin.get")}</span>
+            <span className={cx("mt-0.5 block text-sm opacity-90", gu)}>{t("pin.getHint")}</span>
+          </span>
+        </button>
+        {error ? <p className={cx("px-1 text-sm text-decline", gu)}>{error}</p> : null}
+      </div>
+    );
   }
 
-  const cards = view?.readyCards ?? [];
+  const cards = view.readyCards ?? [];
   return (
     <div className="flex flex-col gap-2">
-      <PinCard pin={view?.pin ?? null} expiresAt={view?.expiresAt ?? null} />
-      {view?.pin && cards.length > 1 ? (
+      <PinCard pin={view.pin} expiresAt={view.expiresAt} />
+      {cards.length > 1 ? (
         <p className={cx("px-1 text-sm leading-relaxed text-stone", gu)} data-pin-cards>
           {t(view.stampsPerBill === "ALL" ? "pin.cardsAll" : "pin.cardsOne", {
             cards: cards.map((c) => (lang === "gu" && c.titleGu ? c.titleGu : c.title)).join(", "),
           })}
+        </p>
+      ) : !cards.length ? (
+        <p className={cx("px-1 text-sm leading-relaxed text-stone", gu)} data-pin-cards>
+          {t("pin.billOnly")}
         </p>
       ) : null}
     </div>
@@ -195,7 +219,7 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
             className="transition-[stroke-dashoffset] duration-1000 ease-linear"
           />
         </svg>
-        {digits && mounted && secondsLeft !== null ? t("pin.changesIn", { time: mmss(secondsLeft) }) : t("pin.loading")}
+        {digits && mounted && secondsLeft !== null ? t("pin.expiresIn", { time: mmss(secondsLeft) }) : t("pin.loading")}
       </div>
       <p className={cx("relative mt-1.5 flex items-center justify-center gap-1 text-center text-xs opacity-85", gu)}>
         <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
@@ -224,7 +248,7 @@ export function PinCard({ pin, expiresAt }: { pin: string | null; expiresAt: str
                     </span>
                   ))}
                 </div>
-                <p className={cx("num text-base font-medium", gu)}>{secondsLeft !== null ? t("pin.changesIn", { time: mmss(secondsLeft) }) : null}</p>
+                <p className={cx("num text-base font-medium", gu)}>{secondsLeft !== null ? t("pin.expiresIn", { time: mmss(secondsLeft) }) : null}</p>
                 <button type="button" className="inline-flex size-12 items-center justify-center rounded-full bg-white/20" aria-label={t("common.close")}>
                   <X className="size-6" aria-hidden />
                 </button>

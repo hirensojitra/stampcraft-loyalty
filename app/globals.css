@@ -443,6 +443,9 @@ html.scroll-locked body {
 }
 @keyframes pin-shimmer { to { background-position: -200% 0; } }
 .pin-sand { animation: pin-sand 2.4s ease-in-out infinite; }
+/* The "pick the card for your stamp" banner breathes gently until it's tapped. */
+@keyframes choice-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); } 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent); } }
+.choice-glow { animation: choice-glow 2.2s ease-in-out infinite; }
 @keyframes pin-sand { 0%, 70% { transform: rotate(0); } 85%, 100% { transform: rotate(180deg); } }
 .pin-big { background: linear-gradient(160deg, var(--accent), color-mix(in oklab, var(--accent) 55%, black)); animation: sheet-up 0.25s ease-out; }
 
@@ -456,5 +459,5 @@ html.scroll-locked body {
 .pin-pop { animation: reward-pop 0.5s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pin-blob-a, .pin-blob-b, .pin-flip, .pin-skeleton, .pin-sand, .pin-shake, .pin-pop, .pin-big { animation: none; }
+  .pin-blob-a, .pin-blob-b, .pin-flip, .pin-skeleton, .pin-sand, .pin-shake, .pin-pop, .pin-big, .choice-glow { animation: none; }
 }

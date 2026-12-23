@@ -8,7 +8,7 @@ import { useI18n } from "../i18n-provider";
 import { Notice, cx, useToast } from "../ui";
 import { RecentActivity } from "./recent-activity";
 import { announceCounterChange } from "./counter-overview";
-import { StampDoneView, StampGiver, type CounterCard, type GiveRequest, type StampsDone } from "./stamp-giver";
+import { StampDoneView, StampGiver, undoDone, type CounterCard, type GiveRequest, type StampsDone } from "./stamp-giver";
 
 interface Lookup {
   customer: { name: string; phoneLast4: string; totalVisits: number };
@@ -95,7 +95,7 @@ export function PinCounter({ showPhoneHint }: { showPhoneHint: boolean }) {
     es.onmessage = (msg) => {
       try {
         const event = JSON.parse(msg.data) as RealtimeEvent;
-        if (event.type === "request.updated" || event.type === "request.created") {
+        if (event.type === "request.updated" || event.type === "request.created" || event.type === "visit.recorded" || event.type === "visit.updated") {
           setActivityVersion((v) => v + 1);
           announceCounterChange();
         }
@@ -138,7 +138,7 @@ export function PinCounter({ showPhoneHint }: { showPhoneHint: boolean }) {
     if (!done) return;
     setUndoing(true);
     try {
-      for (const stamp of done.stamps) await api(`/api/merchant/requests/${stamp.requestId}/undo`, { body: {} });
+      await undoDone(done);
       toast(t("queue.undoneReversed"), "success");
       reset();
       setActivityVersion((v) => v + 1);

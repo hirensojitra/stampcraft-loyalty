@@ -2,13 +2,16 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { HttpError, handle, json, parseBody } from "@/lib/http";
 import { requireShopUser } from "@/lib/auth";
-import { assertPhoneStampAllowed, giveStamps } from "@/lib/give-stamps";
+import { assertPhoneStampAllowed } from "@/lib/give-stamps";
+import { planVisit, runVisit, settleChoicesNow } from "@/lib/visits";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
   /** The card(s) to stamp. One, unless the shop lets one bill stamp every ready card. */
-  offerIds: z.array(z.string().min(1).max(40)).min(1).max(20),
+  offerIds: z.array(z.string().min(1).max(40)).max(20),
+  /** "cards": the cards given; "choose": the customer picks on their phone later; "billOnly": no stamp, the bill counts. */
+  mode: z.enum(["cards", "choose", "billOnly"]).optional(),
   billAmount: z.number().int().min(1).max(10_000_000).nullable().optional(),
   key: z.string().min(8).max(64).nullable().optional(),
   /** Owner only: skip the wait and bill rules, with a reason. */
@@ -23,16 +26,18 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
   const body = await parseBody(req, schema);
   const customer = await prisma.customer.findFirst({ where: { id, shopId: user.shopId }, select: { name: true } });
   if (!customer) throw new HttpError(404, "Customer not found", "NOT_FOUND");
-  const stamps = await giveStamps({
+  const args = {
     shopId: user.shopId,
     userId: user.userId,
     role: user.role,
     customerId: id,
+    mode: body.mode ?? ("cards" as const),
     offerIds: body.offerIds,
     billAmount: body.billAmount ?? null,
-    method: "PHONE",
+    method: "PHONE" as const,
     key: body.key ?? null,
     overrideReason: body.overrideReason ?? null,
-  });
-  return json({ customerName: customer.name, stamps });
+  };
+  await settleChoicesNow(id);
+  return json(await runVisit(args, await planVisit(args), customer.name));
 });

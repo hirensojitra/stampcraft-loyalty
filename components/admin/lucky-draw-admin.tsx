@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, CalendarRange, Camera, Clapperboard, Pencil, Plus, Square, Ticket, Trash2, Trophy, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarRange, Camera, Clapperboard, Pencil, Plus, Square, Ticket, Trash2, Trophy, X } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatINR } from "@/lib/billing-shared";
 import { formatPhone } from "@/lib/phone";
@@ -36,6 +36,9 @@ const addDays = (d: string, n: number) => {
   x.setUTCDate(x.getUTCDate() + n);
   return x.toISOString().slice(0, 10);
 };
+/** "8 Jan" from a full date and time. */
+const showDate = (iso: string, lang: string) =>
+  new Intl.DateTimeFormat(lang === "gu" ? "gu-IN" : "en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(new Date(iso));
 const showDay = (d: string, lang: string) =>
   new Intl.DateTimeFormat(lang === "gu" ? "gu-IN" : "en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 const wholeNumber = (v: string) => (v.trim() ? Math.round(Number(v)) : null);
@@ -70,6 +73,7 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
   const [list, setList] = useState(initial);
+  const [archiveTab, setArchiveTab] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -248,11 +252,35 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
         </Notice>
       ) : null}
 
-      {!list.length ? (
-        <p className={cx("mt-4 rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-stone", gu)}>{t("draw.none")}</p>
+      {list.some((c) => c.archived) || archiveTab ? (
+        <div role="tablist" className="mt-5 inline-flex rounded-xl border border-line bg-paper p-1">
+          {([false, true] as const).map((tab) => (
+            <button
+              key={String(tab)}
+              type="button"
+              role="tab"
+              aria-selected={archiveTab === tab}
+              onClick={() => setArchiveTab(tab)}
+              className={cx(
+                "num h-10 rounded-lg px-4 text-sm font-medium transition-colors",
+                archiveTab === tab ? "bg-card text-ink shadow-sm" : "text-stone hover:text-ink",
+                gu,
+              )}
+            >
+              {tab ? t("draw.archiveTab", { n: list.filter((c) => c.archived).length }) : t("draw.currentTab")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {archiveTab ? <p className={cx("mt-4 text-sm text-stone", gu)}>{t("draw.archiveHint")}</p> : null}
+      {!list.filter((c) => c.archived === archiveTab).length ? (
+        <p className={cx("mt-4 rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-stone", gu)}>
+          {t(archiveTab ? "draw.archiveNone" : "draw.none")}
+        </p>
       ) : (
         <ul className="mt-4 flex flex-col gap-3">
-          {list.map((c) => {
+          {list.filter((c) => c.archived === archiveTab).map((c) => {
             const pct = c.targetAmount ? Math.min(100, Math.round((c.turnover / c.targetAmount) * 100)) : null;
             const targetMissed = c.drawNeedsTarget && c.targetAmount != null && c.turnover < c.targetAmount;
             const cash = cashTotal(c.prizes);
@@ -381,6 +409,26 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
                       <span className={gu}>{t("draw.stop")}</span>
                     </Button>
                   ) : null}
+                  {!c.archived && (c.status === "ended" || c.status === "drawn") ? (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void call(() => api<List>(`/api/merchant/lucky-draws/${c.id}`, { method: "PATCH", body: { action: "archive" } }))}
+                    >
+                      <Archive className="size-4" aria-hidden />
+                      <span className={gu}>{t("draw.archive")}</span>
+                    </Button>
+                  ) : null}
+                  {c.archived ? (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void call(() => api<List>(`/api/merchant/lucky-draws/${c.id}`, { method: "PATCH", body: { action: "restore" } }))}
+                    >
+                      <ArchiveRestore className="size-4" aria-hidden />
+                      <span className={gu}>{t("draw.restore")}</span>
+                    </Button>
+                  ) : null}
                   {c.bills === 0 ? (
                     <Button
                       variant="ghost"
@@ -398,6 +446,9 @@ export function LuckyDrawAdmin({ initial, settings, shop }: { initial: LuckyDraw
                 {c.status === "ended" && targetMissed ? <p className={cx("mt-2 text-sm text-decline", gu)}>{t("draw.targetMissed")}</p> : null}
                 {c.status === "ended" && !c.tickets ? <p className={cx("mt-2 text-sm text-stone", gu)}>{t("draw.noTickets")}</p> : null}
                 {c.status === "ended" && c.tickets && !targetMissed ? <p className={cx("mt-2 text-sm text-stone", gu)}>{t("draw.drawHint")}</p> : null}
+                {!c.archived && c.autoArchiveAt ? (
+                  <p className={cx("mt-2 text-xs text-stone", gu)}>{t("draw.autoArchiveOn", { date: showDate(c.autoArchiveAt, lang) })}</p>
+                ) : null}
               </li>
             );
           })}

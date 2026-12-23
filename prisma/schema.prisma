@@ -181,6 +181,7 @@ model Shop {
   customers         Customer[]
   cards             CustomerCard[]
   requests          StampRequest[]
+  counterVisits     CounterVisit[]
   pushSubscriptions PushSubscription[]
   whatsappMessages  WhatsAppMessage[]
   wins              Win[]
@@ -278,6 +279,7 @@ model Customer {
   scratchCards ScratchCard[]
   drawTickets  LuckyDrawTicket[]
   drawWins     LuckyDrawWinner[]
+  visits       CounterVisit[]
 
   @@unique([shopId, phone])
   @@index([shopId, lastVisitAt])
@@ -667,6 +669,10 @@ model LuckyDraw {
   /// Ticket numbers handed out so far (the next ticket is this + 1)
   ticketsIssued     Int       @default(0)
   drawnAt           DateTime?
+  /// Put away by the owner: no longer in the owner's list or on the customer's page
+  archivedAt        DateTime?
+  /// Brought back from the archive by the owner, so it isn't archived again on its own
+  keepShown         Boolean   @default(false)
   createdAt         DateTime  @default(now())
 
   bills   LuckyDrawBill[]
@@ -752,4 +758,42 @@ model LuckyDrawWinner {
   createdAt   DateTime        @default(now())
 
   @@index([drawId, revealOrder])
+}
+
+/// A visit at the counter that gave no stamp straight away: the bill only (no card could take a
+/// stamp), or a stamp whose card the customer picks on their phone. The visit counts, and its bill
+/// earns lucky-draw tickets and the visit's scratch card at once; the chosen stamp comes later, or
+/// after 12 hours on the card closest to its reward.
+model CounterVisit {
+  id             String    @id @default(cuid())
+  shopId         String
+  shop           Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// Staff member who typed it (no relation, so removing staff keeps the visit)
+  handledById    String?
+  /// "PIN" or "PHONE"
+  method         String
+  /// "BILL" (bill only) or "CHOICE" (the customer picks the card)
+  kind           String
+  billAmount     Int?
+  /// The bill hadn't already skipped a wait, so it can skip the chosen card's wait
+  billSkipsWait  Boolean   @default(false)
+  /// CHOICE: the cards to pick from
+  choiceOfferIds String[]
+  /// CHOICE: after this the stamp goes on by itself
+  choiceUntil    DateTime?
+  /// CHOICE: PENDING, then CUSTOMER or AUTO
+  choiceStatus   String?
+  chosenOfferId  String?
+  chosenAt       DateTime?
+  /// The stamp made from the choice
+  stampRequestId String?
+  reversedAt     DateTime?
+  reversedById   String?
+  createdAt      DateTime  @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([customerId, choiceStatus])
+  @@index([choiceStatus, choiceUntil])
 }

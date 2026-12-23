@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Gift, Stamp, Undo2 } from "lucide-react";
+import { Gift, ReceiptText, Smartphone, Stamp, Undo2 } from "lucide-react";
 import { ApiError, api } from "@/lib/api-client";
 import { formatPhone } from "@/lib/phone";
 import type { ActivityItem } from "@/lib/types";
@@ -42,7 +42,8 @@ export function RecentActivity({ version, onChanged }: { version: number; onChan
     setBusy(item.id);
     setConfirmError(null);
     try {
-      const res = await api<{ status: "PENDING" | "REVERSED" }>(`/api/merchant/requests/${item.id}/undo`, { body: {} });
+      const url = item.visit ? `/api/merchant/visits/${item.id}/undo` : `/api/merchant/requests/${item.id}/undo`;
+      const res = await api<{ status: "PENDING" | "REVERSED" }>(url, { body: {} });
       if (fromSheet) toast(t("activity.reversedToast"), "success");
       else toast(res.status === "PENDING" ? t("queue.undone") : t("queue.undoneReversed"), "success");
       setConfirm(null);
@@ -84,10 +85,37 @@ export function RecentActivity({ version, onChanged }: { version: number; onChan
                     <span className="num text-sm font-normal text-stone">{formatPhone(item.customer.phone)}</span>
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-stone">
-                    {item.type === "REDEEM" ? <Gift className="size-3.5" aria-hidden /> : <Stamp className="size-3.5" aria-hidden />}
-                    <span className={gu}>{item.type === "REDEEM" ? t("queue.redeemReq") : t("queue.stampReq")}</span>
-                    <span aria-hidden>·</span>
-                    <span className="truncate">{what}</span>
+                    {item.visit?.kind === "BILL" ? (
+                      <ReceiptText className="size-3.5" aria-hidden />
+                    ) : item.visit?.choice === "PENDING" ? (
+                      <Smartphone className="size-3.5" aria-hidden />
+                    ) : item.type === "REDEEM" ? (
+                      <Gift className="size-3.5" aria-hidden />
+                    ) : (
+                      <Stamp className="size-3.5" aria-hidden />
+                    )}
+                    <span className={gu}>
+                      {item.visit?.kind === "BILL" ? t("activity.billOnly") : item.type === "REDEEM" ? t("queue.redeemReq") : t("queue.stampReq")}
+                    </span>
+                    {what ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span className="truncate">{what}</span>
+                      </>
+                    ) : null}
+                    {item.visit?.kind === "CHOICE" && item.visit.choice && item.visit.choice !== "CANCELLED" ? (
+                      <span className={cx("rounded-full bg-accent/10 px-2 py-0.5 text-xs font-semibold text-accent", gu)}>
+                        {t(
+                          item.visit.choice === "PENDING"
+                            ? "activity.choicePending"
+                            : item.visit.choice === "CUSTOMER"
+                              ? "activity.choiceCustomer"
+                              : item.visit.choice === "AUTO"
+                                ? "activity.choiceAuto"
+                                : "activity.choiceLapsed",
+                        )}
+                      </span>
+                    ) : null}
                     {item.billAmount != null ? <span className="num">· ₹{item.billAmount.toLocaleString("en-IN")}</span> : null}
                     {item.method === "PHONE" ? (
                       <span className={cx("rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-[#7a4a0c]", gu)}>
@@ -154,7 +182,9 @@ export function RecentActivity({ version, onChanged }: { version: number; onChan
         {confirm ? (
           <div className="flex flex-col gap-4 pb-1">
             <p className={cx("text-[15px] leading-relaxed", gu)}>
-              {confirm.type === "REDEEM"
+              {confirm.visit
+                ? t("activity.reverseVisit", { name: confirm.customer.name })
+                : confirm.type === "REDEEM"
                 ? t("activity.reverseRedeem", { reward: confirm.rewardTitle ?? confirm.offerTitle, name: confirm.customer.name })
                 : t("activity.reverseStamp", { name: confirm.customer.name, offer: confirm.offerTitle })}
             </p>

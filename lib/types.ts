@@ -231,6 +231,8 @@ export interface CustomerView {
   scratchCards: ScratchCardItem[];
   /** Lucky draws to show (running, upcoming, or ended in the last week). */
   luckyDraws: PublicLuckyDraw[];
+  /** A stamp from the last visit waiting for the customer to pick its card. */
+  choice: OpenChoice | null;
   /** Recent winners at this shop, when the shop shows social proof. */
   winners: PublicWinner[];
   /** How customers get scratch cards here, when scratch cards are on. */
@@ -280,7 +282,29 @@ export type RealtimeEvent =
       waitSeconds?: number;
     }
   | { type: "win.created"; shopId: string; win: WinItem }
-  | { type: "win.updated"; shopId: string; win: WinItem };
+  | { type: "win.updated"; shopId: string; win: WinItem }
+  /** A counter visit with no stamp yet: the bill only, or the customer picks the card. */
+  | { type: "visit.recorded"; shopId: string; visit: VisitInfoEvent }
+  /** The visit's card was chosen (by the customer or after 12 hours), or the visit was undone. */
+  | { type: "visit.updated"; shopId: string; visitId: string; status: "CHOSEN" | "REVERSED" };
+
+export interface VisitInfoEvent {
+  id: string;
+  kind: "BILL" | "CHOICE";
+  offerIds: string[];
+  until: string | null;
+  scratchCards: number;
+  drawTickets: DrawTicketsGiven[];
+}
+
+/** A stamp waiting for the customer to pick its card. */
+export interface OpenChoice {
+  visitId: string;
+  offerIds: string[];
+  /** After this the card closest to its reward gets the stamp. */
+  until: string;
+  billAmount: number | null;
+}
 
 /** A request handled at the counter today, for the owner's activity list and undo. */
 export interface ActivityItem {
@@ -304,6 +328,8 @@ export interface ActivityItem {
   undoUntil: string | null;
   /** Owner can reverse an approved request after the undo window. */
   canReverse: boolean;
+  /** A counter visit (bill only, or the customer picks the card); undo goes to /api/merchant/visits. */
+  visit?: { kind: "BILL" | "CHOICE"; choice: "PENDING" | "CUSTOMER" | "AUTO" | "LAPSED" | "CANCELLED" | null; until: string | null } | null;
 }
 
 export interface StaffMember {

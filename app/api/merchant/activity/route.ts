@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { handle, json } from "@/lib/http";
 import { requireShopUser } from "@/lib/auth";
 import { UNDO_WINDOW_MS } from "@/lib/stamps";
+import { settleDueChoices } from "@/lib/visits";
 import { startOfTodayInTz } from "@/lib/time";
 import type { ActivityItem } from "@/lib/types";
 
@@ -12,6 +13,23 @@ export const dynamic = "force-dynamic";
 export const GET = handle(async () => {
   const user = await requireShopUser();
   const isOwner = user.role === "SHOP_OWNER";
+  void settleDueChoices();
+  const visits = await prisma.counterVisit.findMany({
+    where: { shopId: user.shopId, createdAt: { gte: startOfTodayInTz() }, ...(isOwner ? {} : { handledById: user.userId }) },
+    orderBy: { createdAt: "desc" },
+    take: 40,
+    include: { customer: { select: { name: true, phone: true } } },
+  });
+  // A stamp the customer chose for a visit is shown on its visit, and undone with it.
+  const visitStamps = new Set(visits.map((v) => v.stampRequestId).filter((id): id is string => Boolean(id)));
+  const people = await prisma.user.findMany({
+    where: { id: { in: [...new Set(visits.flatMap((v) => [v.handledById, v.reversedById]).filter((id): id is string => Boolean(id)))] } },
+    select: { id: true, name: true },
+  });
+  const offerTitles = await prisma.offer.findMany({
+    where: { id: { in: [...new Set(visits.map((v) => v.chosenOfferId).filter((id): id is string => Boolean(id)))] } },
+    select: { id: true, title: true },
+  });
   const rows = await prisma.stampRequest.findMany({
     where: {
       shopId: user.shopId,
@@ -31,7 +49,31 @@ export const GET = handle(async () => {
   });
 
   const now = Date.now();
-  const items: ActivityItem[] = rows.map((r) => {
+  const visitItems: ActivityItem[] = visits.map((v) => ({
+    id: v.id,
+    type: "STAMP",
+    status: v.reversedAt ? "REVERSED" : "APPROVED",
+    fromCounter: true,
+    method: v.method === "PHONE" ? "PHONE" : "PIN",
+    overridden: false,
+    handledAt: v.createdAt.toISOString(),
+    customer: { name: v.customer.name, phone: v.customer.phone },
+    offerTitle: offerTitles.find((o) => o.id === v.chosenOfferId)?.title ?? "",
+    rewardTitle: null,
+    billAmount: v.billAmount,
+    note: null,
+    handledBy: people.find((p) => p.id === v.handledById)?.name ?? null,
+    reversedBy: people.find((p) => p.id === v.reversedById)?.name ?? null,
+    undoUntil:
+      !v.reversedAt && (isOwner || v.handledById === user.userId) ? new Date(v.createdAt.getTime() + UNDO_WINDOW_MS).toISOString() : null,
+    canReverse: isOwner && !v.reversedAt,
+    visit: {
+      kind: v.kind === "CHOICE" ? "CHOICE" : "BILL",
+      choice: (v.choiceStatus as NonNullable<ActivityItem["visit"]>["choice"]) ?? null,
+      until: v.choiceUntil?.toISOString() ?? null,
+    },
+  }));
+  const items: ActivityItem[] = rows.filter((r) => !visitStamps.has(r.id)).map((r) => {
     // A decline can only be undone while the customer's request could still be accepted.
     const undoable =
       (isOwner || r.handledById === user.userId) &&
@@ -41,7 +83,7 @@ export const GET = handle(async () => {
       type: r.type,
       status: r.status,
       fromCounter: r.fromCounter,
-      method: !r.fromCounter ? null : r.note === "PIN" ? "PIN" : r.note?.startsWith("Phone") ? "PHONE" : null,
+      method: !r.fromCounter ? null : r.note?.startsWith("PIN") ? "PIN" : r.note?.startsWith("Phone") ? "PHONE" : null,
       overridden: Boolean(r.fromCounter && r.note?.startsWith("Phone · rules skipped")),
       handledAt: r.handledAt!.toISOString(),
       customer: { name: r.customer.name, phone: r.customer.phone },
@@ -58,5 +100,6 @@ export const GET = handle(async () => {
       canReverse: isOwner && r.status === "APPROVED",
     };
   });
-  return json({ items });
+  const all = [...items, ...visitItems].sort((a, b) => b.handledAt.localeCompare(a.handledAt)).slice(0, 40);
+  return json({ items: all });
 });

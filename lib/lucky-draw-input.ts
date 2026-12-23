@@ -63,6 +63,22 @@ export function luckyDrawStatus(
   return "running";
 }
 
+/** A drawn lucky draw goes to the archive on its own this many days after the winners were drawn. */
+export const AUTO_ARCHIVE_DAYS = 15;
+const AUTO_ARCHIVE_MS = AUTO_ARCHIVE_DAYS * 24 * 3600 * 1000;
+
+/** When a draw goes (or went) to the archive on its own; null when it never will. */
+export function autoArchiveAt(c: { drawnAt: Date | string | null; keepShown: boolean }): Date | null {
+  return c.drawnAt && !c.keepShown ? new Date(new Date(c.drawnAt).getTime() + AUTO_ARCHIVE_MS) : null;
+}
+
+/** Archived by the owner, or 15 days after its winners were drawn (unless brought back). */
+export function isArchived(c: { archivedAt: Date | string | null; drawnAt: Date | string | null; keepShown: boolean }, now = Date.now()) {
+  if (c.archivedAt) return true;
+  const auto = autoArchiveAt(c);
+  return auto != null && auto.getTime() <= now;
+}
+
 /** "#12" or "#12–#14". */
 export const ticketRange = (first: number, last: number) => (first === last ? `#${first}` : `#${first}–#${last}`);
 

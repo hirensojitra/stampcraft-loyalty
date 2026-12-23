@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "./db";
 import { HttpError } from "./http";
 import { redis } from "./redis";
-import { offerStatuses } from "./counter-pin";
+import { offerStatuses, type PinOffer } from "./counter-pin";
 import { manualAward } from "./stamps";
 import type { Role } from "./jwt";
 import type { DrawTicketsGiven } from "./types";
@@ -13,9 +13,11 @@ import type { DrawTicketsGiven } from "./types";
  *  - "PHONE": the customer came without their phone, so staff typed their mobile number.
  *
  * Rules, the same for both: stamps must be on for the shop, the bill must be typed when the
- * shop asks for it, a card waiting out its stamp rule or full with an unclaimed reward gets no
- * stamp, and one bill stamps one card unless the owner set "all ready cards". Only the owner,
- * on the number screen, may skip the wait and bill rules, and must give a reason.
+ * shop asks for it, a card waiting out its stamp rule gets no stamp unless the bill is above the
+ * rule's "no wait" amount, a card full with an unclaimed reward gets none, and one bill stamps one
+ * card unless the owner set "all ready cards". Only the owner, on the number screen, may skip the
+ * wait and bill rules, and must give a reason. A visit with no stamp (bill only, or the customer
+ * picks the card later) is in lib/visits.ts.
  */
 
 export type StampMethod = "PIN" | "PHONE";
@@ -50,6 +52,46 @@ export interface GivenStamp {
 const BILL_REUSE_SECONDS = 15 * 60;
 const billKey = (shopId: string, customerId: string, amount: number) => `bill:used:${shopId}:${customerId}:${amount}`;
 
+/** The bill as typed, or null. */
+export const billOf = (amount: number | null | undefined) => (amount && amount > 0 ? amount : null);
+
+/**
+ * A bill that already skipped a wait for this customer (typed again with a new PIN for another
+ * card) is recorded but doesn't skip a wait a second time.
+ */
+export async function billIsFresh(shopId: string, customerId: string, bill: number | null) {
+  return bill ? (await redis.exists(billKey(shopId, customerId, bill))) === 0 : false;
+}
+
+/** Marks a bill as used for skipping waits. */
+export async function markBillUsed(shopId: string, customerId: string, bill: number | null) {
+  if (bill) await redis.set(billKey(shopId, customerId, bill), "1", "EX", BILL_REUSE_SECONDS);
+}
+
+/** True when this card can take a stamp on this bill: it's ready, or the bill is big enough to end its wait. */
+export function canStampWith(offer: Pick<PinOffer, "status" | "instantAmount">, bill: number | null, billFresh: boolean) {
+  if (offer.status === "ready") return true;
+  return offer.status === "wait" && billFresh && offer.instantAmount != null && bill != null && bill > offer.instantAmount;
+}
+
+/**
+ * Runs a counter action once per tap (`key`) and one at a time per customer, so a double tap,
+ * a retry or two counters can't give it twice.
+ */
+export async function oncePerCustomer<T>(args: { shopId: string; customerId: string; key?: string | null }, fn: () => Promise<T>): Promise<T> {
+  if (args.key) {
+    const first = await redis.set(`stamp:once:${args.shopId}:${args.key}`, "1", "EX", 600, "NX");
+    if (first !== "OK") throw new HttpError(409, "This stamp was already given", "ALREADY_GIVEN");
+  }
+  const lock = `stamp:lock:${args.shopId}:${args.customerId}`;
+  if ((await redis.set(lock, "1", "EX", 15, "NX")) !== "OK") throw new HttpError(409, "A stamp is being given right now", "STAMP_BUSY");
+  try {
+    return await fn();
+  } finally {
+    await redis.del(lock);
+  }
+}
+
 /** Checks every rule before anything is written. Throws the first rule that fails. */
 export async function checkStampRules(args: GiveStampsArgs) {
   const offerIds = [...new Set(args.offerIds)];
@@ -77,37 +119,25 @@ export async function checkStampRules(args: GiveStampsArgs) {
     throw new HttpError(400, "One bill gets a stamp on one card", "ONE_CARD_PER_BILL");
   }
 
+  const bill = billOf(args.billAmount);
+  const billFresh = await billIsFresh(args.shopId, args.customerId, bill);
   const statuses = await offerStatuses(args.shopId, args.customerId);
   const chosen = offerIds.map((id) => {
     const offer = statuses.find((o) => o.id === id);
     if (!offer) throw new HttpError(404, "Offer not found", "NOT_FOUND");
     if (offer.status === "full") throw new HttpError(409, "Card is full — redeem the reward first", "CARD_FULL");
-    if (offer.status === "wait" && !override) {
+    if (offer.status === "wait" && !override && !canStampWith(offer, bill, billFresh)) {
       throw new HttpError(429, "Stamp already collected recently", "COOLDOWN", { retryAfter: offer.waitSeconds });
     }
     return offer;
   });
-  return { chosen, override, shop };
+  return { chosen, override, shop, bill, billFresh };
 }
 
 /** Gives the stamps once every rule passes. The caller has already found the customer. */
 export async function giveStamps(args: GiveStampsArgs): Promise<GivenStamp[]> {
-  const { chosen, override } = await checkStampRules(args);
-
-  if (args.key) {
-    const first = await redis.set(`stamp:once:${args.shopId}:${args.key}`, "1", "EX", 600, "NX");
-    if (first !== "OK") throw new HttpError(409, "This stamp was already given", "ALREADY_GIVEN");
-  }
-  // One stamp action per customer at a time (two counters, two quick taps).
-  const lock = `stamp:lock:${args.shopId}:${args.customerId}`;
-  if ((await redis.set(lock, "1", "EX", 15, "NX")) !== "OK") throw new HttpError(409, "A stamp is being given right now", "STAMP_BUSY");
-
-  try {
-    // A bill that already skipped a wait for this customer (e.g. typed again with a new PIN
-    // for another card) is recorded but doesn't skip a wait a second time.
-    const bill = args.billAmount && args.billAmount > 0 ? args.billAmount : null;
-    const billFresh = bill ? (await redis.exists(billKey(args.shopId, args.customerId, bill))) === 0 : false;
-
+  const { chosen, override, bill, billFresh } = await checkStampRules(args);
+  return oncePerCustomer(args, async () => {
     const note =
       args.method === "PIN" ? "PIN" : override ? `Phone · rules skipped: ${override.slice(0, 160)}` : "Phone";
     const given: GivenStamp[] = [];
@@ -135,11 +165,9 @@ export async function giveStamps(args: GiveStampsArgs): Promise<GivenStamp[]> {
         drawTickets: result.drawTickets,
       });
     }
-    if (bill) await redis.set(billKey(args.shopId, args.customerId, bill), "1", "EX", BILL_REUSE_SECONDS);
+    await markBillUsed(args.shopId, args.customerId, bill);
     return given;
-  } finally {
-    await redis.del(lock);
-  }
+  });
 }
 
 /** For the number screen: staff may use it only when the owner allows it. */

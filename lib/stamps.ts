@@ -78,18 +78,30 @@ export async function startCooldown(customerId: string, offerId: string, hours: 
 
 /**
  * Starts the wait after an approved stamp, following the offer's stamp rule.
- * A bill above the rule's instant amount skips the wait. Returns the wait in seconds (0 = none).
+ * A bill above the rule's instant amount skips the wait (and ends one still running, since such a
+ * bill can stamp a waiting card). `from` is when the bill was typed, for a stamp put on later (the
+ * customer chose the card): the wait counts from the bill, not from the choice.
+ * Returns the wait in seconds (0 = none).
  */
 async function startOfferWait(
   customerId: string,
   offer: { id: string; waitHours: number | null; instantAmount: number | null },
   shopCooldownHours: number,
   billAmount: number | null | undefined,
+  from: Date = new Date(),
 ): Promise<number> {
   const rule = offerRule(offer, shopCooldownHours);
-  if (rule.waitHours <= 0 || skipsWait(rule, billAmount)) return 0;
-  await startCooldown(customerId, offer.id, rule.waitHours);
-  return rule.waitHours * 3600;
+  if (rule.waitHours <= 0 || skipsWait(rule, billAmount)) {
+    await redis.del(cooldownKey(customerId, offer.id));
+    return 0;
+  }
+  const left = Math.round(rule.waitHours * 3600 - Math.max(0, Date.now() - from.getTime()) / 1000);
+  if (left <= 0) {
+    await redis.del(cooldownKey(customerId, offer.id));
+    return 0;
+  }
+  await redis.set(cooldownKey(customerId, offer.id), "1", "EX", left);
+  return left;
 }
 
 // ─── Card rules ──────────────────────────────────────────────────────────
@@ -114,10 +126,20 @@ export function isBlockedFull(offer: OfferWithRewards, card: CardState | null): 
  */
 async function applyStamp(
   tx: Prisma.TransactionClient,
-  args: { shop: Shop; customerId: string; offer: OfferWithRewards; requestId: string; countVisit?: boolean; billAmount?: number | null },
+  args: {
+    shop: Shop;
+    customerId: string;
+    offer: OfferWithRewards;
+    requestId: string;
+    countVisit?: boolean;
+    billAmount?: number | null;
+    /** false: the visit already gave its scratch card and lucky-draw tickets (a stamp chosen later). */
+    visitExtras?: boolean;
+  },
 ) {
   const { shop, customerId, offer, requestId } = args;
   const countVisit = args.countVisit ?? true;
+  const visitExtras = args.visitExtras ?? true;
   const shopId = shop.id;
   const card = await tx.customerCard.upsert({
     where: { customerId_offerId: { customerId, offerId: offer.id } },
@@ -176,8 +198,8 @@ async function applyStamp(
       }),
     );
   }
-  const scratchCards = await grantScratchCards(tx, { shop, customerId, requestId, from, to: reachedStamps });
-  const drawTickets = await recordDrawBill(tx, { shop, customerId, requestId, billAmount: args.billAmount });
+  const scratchCards = await grantScratchCards(tx, { shop, customerId, requestId, from, to: reachedStamps, visit: visitExtras });
+  const drawTickets = visitExtras ? await recordDrawBill(tx, { shop, customerId, requestId, billAmount: args.billAmount }) : [];
   return {
     card: updated,
     snapshot: { v: 1, before, after: snap(updated), ...(countVisit ? {} : { visit: false }) } satisfies Snapshot,
@@ -399,7 +421,8 @@ export async function handleRequest(args: {
 
 export async function manualAward(args: {
   shopId: string;
-  userId: string;
+  /** Who gave it (null: the staff member who typed the bill was removed since). */
+  userId: string | null;
   customerId: string;
   offerId: string;
   type: RequestType;
@@ -410,6 +433,8 @@ export async function manualAward(args: {
   countVisit?: boolean;
   /** false: the bill was already used to skip a wait, so it doesn't skip this one. */
   billSkipsWait?: boolean;
+  /** A stamp chosen after the visit: no scratch card or tickets again, and the wait counts from the bill. */
+  laterFor?: { billAt: Date };
 }) {
   const { shopId, userId, customerId, offerId, type } = args;
   const customer = await prisma.customer.findFirst({ where: { id: customerId, shopId } });
@@ -444,6 +469,7 @@ export async function manualAward(args: {
         requestId: request.id,
         countVisit: args.countVisit,
         billAmount: args.billAmount,
+        visitExtras: !args.laterFor,
       });
       await tx.stampRequest.update({ where: { id: request.id }, data: { snapshot: toJson(snapshot) } });
       return { request, card, rewardTitle: undefined as string | undefined, wins, reached, scratchCards, drawTickets };
@@ -456,7 +482,13 @@ export async function manualAward(args: {
 
   let waitSeconds: number | undefined;
   if (type === "STAMP") {
-    waitSeconds = await startOfferWait(customerId, offer, shop.cooldownHours, args.billSkipsWait === false ? null : args.billAmount);
+    waitSeconds = await startOfferWait(
+      customerId,
+      offer,
+      shop.cooldownHours,
+      args.billSkipsWait === false ? null : args.billAmount,
+      args.laterFor?.billAt,
+    );
     scheduleUnlockAlerts({ id: result.request.id, handledAt: result.request.handledAt! }, {
       shopId,
       unlocked: result.reached,
@@ -508,6 +540,8 @@ export async function reverseRequest(args: {
   shopId: string;
   userId: string;
   role: "SUPER_ADMIN" | "SHOP_OWNER" | "STAFF";
+  /** The caller already checked who may undo (a counter visit's stamp, undone with its visit). */
+  allowed?: boolean;
 }): Promise<{ status: "PENDING" | "REVERSED"; card: CardState | null }> {
   const { requestId, shopId, userId } = args;
   const request = await prisma.stampRequest.findFirst({
@@ -522,7 +556,7 @@ export async function reverseRequest(args: {
   const now = Date.now();
   const withinWindow = now - request.handledAt.getTime() <= UNDO_WINDOW_MS;
   const isOwner = args.role === "SHOP_OWNER";
-  if (!isOwner && (!withinWindow || request.handledById !== userId)) {
+  if (!args.allowed && !isOwner && (!withinWindow || request.handledById !== userId)) {
     throw new HttpError(403, "It's too late to undo this here. Ask the owner to reverse it.", "UNDO_EXPIRED");
   }
   // A customer's request returns to the queue if there's still time to handle it again.

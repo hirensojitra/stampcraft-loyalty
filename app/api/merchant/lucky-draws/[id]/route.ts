@@ -10,9 +10,9 @@ export const runtime = "nodejs";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const patchSchema = z.union([z.object({ action: z.literal("stop") }), luckyDrawSchema]);
+const patchSchema = z.union([z.object({ action: z.enum(["stop", "archive", "restore"]) }), luckyDrawSchema]);
 
-/** Edit a lucky draw that hasn't been drawn, or stop a running one early. */
+/** Edit a lucky draw that hasn't been drawn, stop a running one early, or archive or bring back an ended one. */
 export const PATCH = handle(async (req: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const user = await requireOwner();
@@ -20,6 +20,16 @@ export const PATCH = handle(async (req: Request, ctx: Ctx) => {
   await assertCanEdit(user.shopId);
   const c = await findLuckyDraw(user.shopId, id);
   const status = luckyDrawStatus(c);
+
+  // The archive only hides a draw: winners keep their claim codes and the show can still be played.
+  if ("action" in body && body.action !== "stop") {
+    if (status === "running" || status === "upcoming") throw new HttpError(409, "Stop the lucky draw before archiving it", "DRAW_NOT_ENDED");
+    await prisma.luckyDraw.update({
+      where: { id },
+      data: body.action === "archive" ? { archivedAt: new Date() } : { archivedAt: null, keepShown: true },
+    });
+    return json({ draws: await luckyDrawAdminList(user.shopId) });
+  }
   if (status === "drawn") throw new HttpError(409, "The winners were already drawn", "DRAW_DONE");
 
   if ("action" in body) {

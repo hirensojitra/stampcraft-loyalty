@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { describeRule, offerRule } from "@/lib/stamp-rules";
-import { KeyRound, Star } from "lucide-react";
+import { Check, Hourglass, Star } from "lucide-react";
 import { api, formatDuration } from "@/lib/api-client";
 import { skinProps } from "@/lib/color";
 import { SKINS } from "@/lib/skins";
@@ -18,6 +18,7 @@ import { ticketRange } from "@/lib/lucky-draw-input";
 import { MenuView, ScratchTab, TabBar, WinCelebration, WinnersTab, shopTabs, type TabId } from "./modules";
 import { categoryIcon } from "@/lib/categories";
 import { CounterPin } from "./counter-pin";
+import { StampChoice } from "./stamp-choice";
 
 type UntilMap = Record<string, number>;
 
@@ -36,6 +37,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
   const [pinVersion, setPinVersion] = useState(0);
   const [pressed, setPressed] = useState<{ offerId: string; index: number } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** The "which card gets your stamp?" sheet. */
+  const [choiceOpen, setChoiceOpen] = useState(false);
   const [celebrate, setCelebrate] = useState<WinItem | null>(null);
   const [burst, setBurst] = useState(false);
   const refreshing = useRef(false);
@@ -74,11 +77,19 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
     setCooldownUntil(toUntil(next.cooldowns));
   }, []);
 
+  /** Set when a refresh is asked for while one is running: it runs once more after. */
+  const refreshAgain = useRef(false);
   const refresh = useCallback(async () => {
-    if (refreshing.current) return;
+    if (refreshing.current) {
+      refreshAgain.current = true;
+      return;
+    }
     refreshing.current = true;
     try {
-      applyView(await api<CustomerView>(`/api/public/shops/${shop.slug}`));
+      do {
+        refreshAgain.current = false;
+        applyView(await api<CustomerView>(`/api/public/shops/${shop.slug}`));
+      } while (refreshAgain.current);
     } catch {
       /* keep the current view; SSE reconnect will retry */
     } finally {
@@ -131,6 +142,33 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       }
       return;
     }
+    if (event.type === "visit.recorded" && event.shopId === shop.id) {
+      // The counter recorded the bill: no stamp yet (no card ready), or the customer picks the card.
+      setPinVersion((v) => v + 1);
+      void refresh();
+      if ("vibrate" in navigator) navigator.vibrate?.([30, 40, 60]);
+      const given = event.visit.drawTickets;
+      if (event.visit.kind === "CHOICE") {
+        setTab("stamp");
+        setChoiceOpen(true);
+      } else if (given.length) {
+        const n = given.reduce((sum, g) => sum + g.last - g.first + 1, 0);
+        toast(given.length === 1 ? t("draw.c.got", { n, range: ticketRange(given[0].first, given[0].last) }) : t("draw.c.gotMany", { n }), "success");
+      } else if (event.visit.scratchCards) {
+        toast(t("scratch.gotOne"), "success");
+      } else {
+        toast(t("visit.billSaved"), "success");
+      }
+      return;
+    }
+    if (event.type === "visit.updated" && event.shopId === shop.id) {
+      setPinVersion((v) => v + 1);
+      setView((v) => (v.choice?.visitId === event.visitId ? { ...v, choice: null } : v));
+      if (event.status === "REVERSED") toast(t("card.corrected"));
+      setChoiceOpen(false);
+      void refresh();
+      return;
+    }
     if (event.type !== "request.updated" || event.shopId !== shop.id) return;
     setPinVersion((v) => v + 1);
 
@@ -145,12 +183,11 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
       const pending = { ...v.pending };
       if (pending[event.offerId]?.id === event.requestId || event.status === "APPROVED") delete pending[event.offerId];
       const cards = event.card ? { ...v.cards, [event.offerId]: event.card } : v.cards;
-      const customer =
-        v.customer && event.status === "APPROVED" && event.requestType === "STAMP"
-          ? { ...v.customer, totalVisits: v.customer.totalVisits + 1 }
-          : v.customer;
-      return { ...v, pending, cards, customer };
+      return { ...v, pending, cards };
     });
+    // The visit count comes from the server: one bill can stamp several cards, and a stamp the
+    // customer placed later belongs to a visit already counted.
+    if (event.status === "APPROVED" && event.requestType === "STAMP") void refresh();
 
     if (event.status === "APPROVED" && event.requestType === "STAMP") {
       // The server says how long until the next stamp (a big bill can mean no wait at all).
@@ -310,6 +347,20 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                 <Notice className={gu}>{t("card.noOffers")}</Notice>
               ) : (
                 <div className="flex flex-col gap-6">
+                  {view.choice ? (
+                    <StampChoice
+                      slug={shop.slug}
+                      choice={view.choice}
+                      offers={view.offers}
+                      cards={view.cards}
+                      open={choiceOpen}
+                      onOpenChange={setChoiceOpen}
+                      onChosen={() => {
+                        setView((v) => ({ ...v, choice: null }));
+                        void refresh();
+                      }}
+                    />
+                  ) : null}
                   <CounterPin slug={shop.slug} version={pinVersion} />
                   {view.offers.map((offer) => {
                     const card = view.cards[offer.id] ?? null;
@@ -323,6 +374,8 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                     // that gap made the server and the browser disagree by a second.
                     const cooldownLeft = Math.max(0, Math.round(((cooldownUntil[offer.id] ?? 0) - now) / 1000));
                     const pendingLeft = pending ? Math.max(0, Math.ceil((new Date(pending.expiresAt).getTime() - now) / 1000)) : 0;
+                    const waitTotal = offerRule(offer, shop.cooldownHours).waitHours * 3600;
+                    const waited = waitTotal > 0 ? Math.min(100, Math.max(0, Math.round(((waitTotal - cooldownLeft) / waitTotal) * 100))) : 100;
 
                     return (
                       <StampCard
@@ -364,18 +417,28 @@ export function CustomerPortal({ initialView }: { initialView: CustomerView }) {
                         ) : blockedFull ? (
                           <Notice className={gu}>{t("card.full")}</Notice>
                         ) : cooldownLeft > 0 ? (
-                          <Button size="lg" variant="secondary" block disabled>
-                            <span className={cx("num", gu)}>{t("card.cooldown", { time: formatDuration(cooldownLeft) })}</span>
-                          </Button>
+                          <div className="rounded-xl border border-line bg-paper px-4 py-3" role="timer" data-card-wait={offer.id}>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className={cx("flex items-center gap-2 text-[15px] font-medium", gu)}>
+                                <Hourglass className="pin-sand size-4 text-accent" aria-hidden />
+                                {t("card.nextStamp")}
+                              </span>
+                              <span className="num text-[15px] font-semibold">{mounted ? formatDuration(cooldownLeft) : "…"}</span>
+                            </div>
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07]" aria-hidden>
+                              <div className="h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear" style={{ width: `${waited}%` }} />
+                            </div>
+                          </div>
                         ) : (
                           <p
                             className={cx(
-                              "flex items-center justify-center gap-2 rounded-xl bg-accent/10 px-4 py-3 text-[15px] font-medium text-accent",
+                              "flex items-center justify-center gap-2 rounded-xl bg-approve-soft px-4 py-3 text-[15px] font-semibold text-approve",
                               gu,
                             )}
+                            data-card-ready={offer.id}
                           >
-                            <KeyRound className="size-4" aria-hidden />
-                            {t("pin.ready")}
+                            <Check className="size-4" strokeWidth={3} aria-hidden />
+                            {t("card.readyNow")}
                           </p>
                         )}
                         <ul className={cx("mt-3 space-y-0.5 text-center text-sm text-stone", gu)}>

@@ -7,12 +7,13 @@ import { rateLimit, redis } from "./redis";
 import { toCardState } from "./serialize";
 import { cooldownRemaining, isBlockedFull } from "./stamps";
 import type { Role } from "./jwt";
-import { checkStampRules, giveStamps } from "./give-stamps";
+import { planVisit, runVisit, settleChoicesNow, settleDueChoices, type VisitMode } from "./visits";
 
 /**
- * Counter PIN: while a customer can get a stamp, their page shows a 4-digit PIN that
- * changes every 5 minutes. Staff type it (with the bill) to give the stamp, so stamps
- * only happen at the counter and staff always see whose card they are stamping.
+ * Counter PIN: the customer taps "Get PIN" and their page shows a 4-digit PIN for 5 minutes.
+ * Staff type it (with the bill) to give the stamp, or to record the bill when no card can take
+ * a stamp, so stamps only happen at the counter and staff always see whose card it is. The PIN
+ * only says who the customer is: the stamp rules are checked when staff give the stamp.
  *
  * Redis keys, per shop:
  *   pin:code:{shop}:{pin}       → {customerId, issuedAt}   (valid 5 min + 1 min grace)
@@ -82,46 +83,49 @@ async function revoke(shopId: string, customerId: string) {
 
 export interface PinView {
   pin: string | null;
-  /** When this PIN changes (ISO). */
+  /** When this PIN stops working (ISO). */
   expiresAt: string | null;
-  /** Seconds until the next stamp, when no offer is ready yet. */
+  /** Kept for older pages; always null now (each card shows its own wait). */
   nextIn: number | null;
-  /** Why there's no PIN. */
-  reason: "wait" | "full" | "off" | null;
+  /** "off": the shop isn't giving stamps, so there's no PIN button. */
+  reason: "off" | null;
   /** Cards this PIN can stamp right now, shown under it. */
   readyCards: { title: string; titleGu: string | null }[];
-  /** "ALL": one visit can stamp every card listed; "ONE": the staff pick one. */
+  /** "ALL": one visit can stamp every card listed; "ONE": one card per bill. */
   stampsPerBill: "ONE" | "ALL";
 }
 
+/** PINs one customer may ask for in 10 minutes. */
+const PINS_PER_10_MIN = 12;
+
 /**
- * The PIN a customer should see now: the current one while it has more than a few seconds
- * left, else a new one. No PIN when no offer can take a stamp.
+ * The customer's PIN: the one on show while it has more than a few seconds left, else none
+ * (`create`: a new one, when they tap "Get PIN"). Any customer can have one while the shop gives
+ * stamps, even when every card is waiting: the bill can still count, and a big bill can still stamp.
  */
-export async function currentPin(shop: Pick<Shop, "id" | "stampEnabled" | "stampsPerBill">, customerId: string): Promise<PinView> {
-  const base = { readyCards: [] as PinView["readyCards"], stampsPerBill: shop.stampsPerBill };
-  if (!shop.stampEnabled) {
+export async function currentPin(
+  shop: Pick<Shop, "id" | "stampEnabled" | "stampsPerBill">,
+  customerId: string,
+  create = false,
+): Promise<PinView> {
+  const base = { readyCards: [] as PinView["readyCards"], stampsPerBill: shop.stampsPerBill, nextIn: null };
+  const statuses = shop.stampEnabled ? await offerStatuses(shop.id, customerId) : [];
+  if (!statuses.length) {
     await revoke(shop.id, customerId);
-    return { ...base, pin: null, expiresAt: null, nextIn: null, reason: "off" };
+    return { ...base, pin: null, expiresAt: null, reason: "off" };
   }
-  const statuses = await offerStatuses(shop.id, customerId);
-  const readyCards = statuses.filter((o) => o.status === "ready").map((o) => ({ title: o.title, titleGu: o.titleGu }));
-  if (!readyCards.length) {
-    await revoke(shop.id, customerId);
-    const waits = statuses.filter((o) => o.status === "wait").map((o) => o.waitSeconds);
-    return waits.length
-      ? { ...base, pin: null, expiresAt: null, nextIn: Math.min(...waits), reason: "wait" }
-      : { ...base, pin: null, expiresAt: null, nextIn: null, reason: statuses.length ? "full" : "off" };
-  }
-  const ready = { readyCards, stampsPerBill: shop.stampsPerBill };
+  const ready = { ...base, readyCards: statuses.filter((o) => o.status === "ready").map((o) => ({ title: o.title, titleGu: o.titleGu })) };
 
   const existing = await redis.get(custKey(shop.id, customerId));
   if (existing) {
     const current = JSON.parse(existing) as { pin: string; expiresAt: number };
     if (current.expiresAt - Date.now() > 5_000) {
-      return { ...ready, pin: current.pin, expiresAt: new Date(current.expiresAt).toISOString(), nextIn: null, reason: null };
+      return { ...ready, pin: current.pin, expiresAt: new Date(current.expiresAt).toISOString(), reason: null };
     }
   }
+  if (!create) return { ...ready, pin: null, expiresAt: null, reason: null };
+  const wait = await rateLimit(`pinmake:${shop.id}:${customerId}`, PINS_PER_10_MIN, 600);
+  if (wait > 0) throw new HttpError(429, "Too many PINs. Wait a few minutes.", "PIN_TOO_MANY", { retryAfter: wait });
 
   // A new PIN, unique in this shop among PINs that still work.
   const issuedAt = Date.now();
@@ -131,7 +135,7 @@ export async function currentPin(shop: Pick<Shop, "id" | "stampEnabled" | "stamp
     if (taken !== "OK") continue;
     const expiresAt = issuedAt + PIN_SECONDS * 1000;
     await redis.set(custKey(shop.id, customerId), JSON.stringify({ pin, issuedAt, expiresAt }), "EX", PIN_SECONDS);
-    return { ...ready, pin, expiresAt: new Date(expiresAt).toISOString(), nextIn: null, reason: null };
+    return { ...ready, pin, expiresAt: new Date(expiresAt).toISOString(), reason: null };
   }
   throw new HttpError(503, "Couldn't make a PIN right now. Try again.", "PIN_BUSY");
 }
@@ -157,6 +161,9 @@ async function resolvePin(shopId: string, userId: string, pin: string) {
 /** Staff typed a PIN: who is it, and which cards can take a stamp. */
 export async function lookupPin(args: { shopId: string; userId: string; pin: string }) {
   const customer = await resolvePin(args.shopId, args.userId, args.pin);
+  // A new bill: the customer's open card choice gets its stamp first, so the cards shown are current.
+  await settleChoicesNow(customer.id);
+  void settleDueChoices();
   const [offers, shop] = await Promise.all([
     offerStatuses(args.shopId, customer.id),
     prisma.shop.findUniqueOrThrow({ where: { id: args.shopId }, select: { pinBillRequired: true, stampsPerBill: true } }),
@@ -169,20 +176,25 @@ export async function lookupPin(args: { shopId: string; userId: string; pin: str
   };
 }
 
-/** Staff confirmed: give the stamp(s) on the chosen card(s), and retire the PIN so it can't be used again. */
+/**
+ * Staff confirmed: stamp the chosen card(s), let the customer choose, or record the bill only;
+ * then retire the PIN so it can't be used again.
+ */
 export async function stampByPin(args: {
   shopId: string;
   userId: string;
   role: Role;
   pin: string;
+  mode: VisitMode;
   offerIds: string[];
   billAmount: number | null;
   key?: string | null;
 }) {
   const customer = await resolvePin(args.shopId, args.userId, args.pin);
   const rules = { ...args, customerId: customer.id, method: "PIN" as const };
+  await settleChoicesNow(customer.id);
   // Every rule first, so a refused stamp leaves the PIN working.
-  await checkStampRules(rules);
+  const plan = await planVisit(rules);
 
   // Retire the PIN first, so two quick taps (or two counters) can't both use it.
   const claimed = await redis.set(`pin:lock:${args.shopId}:${customer.id}`, "1", "EX", 10, "NX");
@@ -190,8 +202,7 @@ export async function stampByPin(args: {
   try {
     await redis.set(usedKey(args.shopId, customer.id), String(Date.now()), "EX", PIN_SECONDS + GRACE_SECONDS);
     await revoke(args.shopId, customer.id);
-    const stamps = await giveStamps(rules);
-    return { customerName: customer.name, stamps };
+    return await runVisit(rules, plan, customer.name);
   } finally {
     await redis.del(`pin:lock:${args.shopId}:${customer.id}`);
   }

@@ -4,6 +4,8 @@ import type { LuckyDraw, LuckyDrawPrize, Prisma, Shop } from "@prisma/client";
 import { prisma } from "./db";
 import { HttpError } from "./http";
 import {
+  autoArchiveAt,
+  isArchived,
   luckyDrawStatus,
   prizeText,
   ticketsForBill,
@@ -165,7 +167,7 @@ const winnerInclude = {
 
 /** The owner's list, newest first, with totals and the winners once drawn. */
 export async function luckyDrawAdminList(shopId: string) {
-  const list = await prisma.luckyDraw.findMany({ where: { shopId }, include: drawInclude, orderBy: { startsAt: "desc" }, take: 50 });
+  const list = await prisma.luckyDraw.findMany({ where: { shopId }, include: drawInclude, orderBy: { startsAt: "desc" }, take: 100 });
   const ids = list.map((d) => d.id);
   const [sums, winners] = await Promise.all([
     totals(ids),
@@ -180,6 +182,9 @@ export async function luckyDrawAdminList(shopId: string) {
     oneWinPerCustomer: d.oneWinPerCustomer,
     status: luckyDrawStatus(d) as LuckyDrawStatus,
     drawnAt: d.drawnAt?.toISOString() ?? null,
+    archived: isArchived(d),
+    /** When it goes to the archive on its own (shown on drawn draws). */
+    autoArchiveAt: d.archivedAt ? null : (autoArchiveAt(d)?.toISOString() ?? null),
     ...sums.get(d.id)!,
     winners: winners
       .filter((w) => w.drawId === d.id)
@@ -285,15 +290,22 @@ export async function runLuckyDraw(shopId: string, id: string) {
   for (const winId of winIds) await announceWin("win.created", winId);
 }
 
-/** Draws a customer should see: running ones, upcoming ones, and ended ones for a week after. */
+/**
+ * Draws a customer should see: running and upcoming ones, ended ones for a week, and drawn ones
+ * with their winners until the draw goes to the archive (15 days after the draw, or when the owner
+ * archives it).
+ */
 export async function publicLuckyDraws(shop: Shop, customerId: string | null): Promise<PublicLuckyDraw[]> {
   if (!luckyDrawOn(shop)) return [];
   const now = Date.now();
-  const list = await prisma.luckyDraw.findMany({
-    where: { shopId: shop.id, endsAt: { gt: new Date(now - SHOW_ENDED_MS) } },
-    include: drawInclude,
-    orderBy: { startsAt: "asc" },
-  });
+  const list = (
+    await prisma.luckyDraw.findMany({
+      where: { shopId: shop.id, archivedAt: null, OR: [{ endsAt: { gt: new Date(now - SHOW_ENDED_MS) } }, { drawnAt: { not: null } }] },
+      include: drawInclude,
+      orderBy: { startsAt: "asc" },
+      take: 50,
+    })
+  ).filter((d) => !isArchived(d, now));
   if (!list.length) return [];
   const ids = list.map((d) => d.id);
   const [mine, winners] = await Promise.all([
