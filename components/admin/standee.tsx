@@ -36,7 +36,8 @@ export function StandeeGenerator({
   nameGu,
   tagline,
   accent,
-  pro,
+  pro: shopPro,
+  admin = false,
 }: {
   slug: string;
   appUrl: string | null;
@@ -46,7 +47,10 @@ export function StandeeGenerator({
   accent: string;
   /** The plan includes premium designs and sizes. */
   pro: boolean;
+  /** Platform admin view: every design and size is open, and the owner's upgrade and order prompts are hidden. */
+  admin?: boolean;
 }) {
+  const pro = shopPro || admin;
   const { t, lang } = useI18n();
   const toast = useToast();
   const gu = lang === "gu" ? "font-gu" : "";
@@ -247,6 +251,7 @@ export function StandeeGenerator({
           </div>
         )}
 
+        {admin ? null : (
         <div className={cx("flex items-start gap-3 rounded-xl border px-4 py-3", downloaded ? "border-accent/40 bg-card" : "border-line bg-paper")}>
           <Package className="mt-0.5 size-5 shrink-0 text-stone" aria-hidden />
           <div className="min-w-0 flex-1">
@@ -263,6 +268,7 @@ export function StandeeGenerator({
             </a>
           </div>
         </div>
+        )}
       </div>
 
       <canvas

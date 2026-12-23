@@ -1,6 +1,6 @@
 import { readableInk } from "@/lib/color";
 import { PROMO_DESIGNS, type PromoDesign, type PromoIllustration, type PromoPalette } from "@/lib/standee";
-import { fitFont, qr, rgba, shade } from "./standee-kit";
+import { contrast, fitFont, qr, rgba, shade } from "./standee-kit";
 import type { StandeeContent } from "./standee-draw";
 
 /**
@@ -40,6 +40,10 @@ interface Fonts {
 
 interface Colors extends PromoPalette {
   onBurst: string;
+  /** Outline drawn around text on the sunburst, in the opposite tone to onBurst. */
+  halo: string;
+  /** The highlight colour for text on the dark anchor, or white when the highlight is too dim there. */
+  goldOnAnchor: string;
   onGold: string;
   onSeal: string;
   text: string;
@@ -59,7 +63,12 @@ function colors(design: PromoDesign, accent: string): Colors {
       ground: "#D6E9EE",
     };
   const ink = (bg: string) => (readableInk(bg) === "#ffffff" ? "#FFFFFF" : p.anchor);
-  return { ...p, onBurst: ink(p.burstA), onGold: ink(p.gold), onSeal: ink(p.sealFill), text: "#3D4347", muted: "#6B7176" };
+  // Text on the sunburst crosses both ray colours, so pick the ink that reads best on the worse of the two.
+  const worst = (fg: string) => Math.min(contrast(fg, p.burstA), contrast(fg, p.burstB));
+  const onBurst = worst("#FFFFFF") >= worst(p.anchor) ? "#FFFFFF" : p.anchor;
+  const halo = onBurst === "#FFFFFF" ? rgba(shade(p.anchor, -0.2), 0.92) : "rgba(255,255,255,0.92)";
+  const goldOnAnchor = contrast(p.gold, p.anchor) >= 4.5 ? p.gold : "#FFFFFF";
+  return { ...p, onBurst, halo, goldOnAnchor, onGold: ink(p.gold), onSeal: ink(p.sealFill), text: "#3D4347", muted: "#6B7176" };
 }
 
 /* ---------- primitives ---------- */
@@ -166,10 +175,19 @@ function text(
   value: string,
   x: number,
   y: number,
-  o: { size: number; family: string; weight?: number; color: string; max: number; align?: CanvasTextAlign; hard?: string },
+  o: { size: number; family: string; weight?: number; color: string; max: number; align?: CanvasTextAlign; hard?: string; outline?: string },
 ) {
   ctx.textAlign = o.align ?? "center";
   fitFont(ctx, value, o.weight ?? 400, o.size, o.family, o.max);
+  if (o.outline) {
+    ctx.save();
+    ctx.strokeStyle = o.outline;
+    ctx.lineWidth = Math.max(3, o.size * 0.16);
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.strokeText(value, x, y);
+    ctx.restore();
+  }
   if (o.hard) {
     ctx.fillStyle = o.hard;
     ctx.fillText(value, x, y + o.size * 0.05);
@@ -192,17 +210,17 @@ async function qrCard(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, url: s
   return y + h;
 }
 
-function names(ctx: CanvasRenderingContext2D, o: StandeeContent, f: Fonts, y: number, max: number, gu: string, en: string, big = 84) {
+function names(ctx: CanvasRenderingContext2D, o: StandeeContent, f: Fonts, y: number, max: number, gu: string, en: string, big = 84, outline?: string) {
   if (o.nameGu) {
-    text(ctx, o.nameGu, W / 2, y, { size: big, family: f.gu, weight: 700, color: gu, max });
-    text(ctx, o.name.toUpperCase(), W / 2, y + big * 0.82, { size: big * 0.66, family: f.display, color: en, max });
+    text(ctx, o.nameGu, W / 2, y, { size: big, family: f.gu, weight: 700, color: gu, max, outline });
+    text(ctx, o.name.toUpperCase(), W / 2, y + big * 0.82, { size: big * 0.66, family: f.display, color: en, max, outline });
   } else {
-    text(ctx, o.name.toUpperCase(), W / 2, y + big * 0.3, { size: big * 1.25, family: f.display, color: gu, max });
+    text(ctx, o.name.toUpperCase(), W / 2, y + big * 0.3, { size: big * 1.25, family: f.display, color: gu, max, outline });
   }
 }
 
-function footer(ctx: CanvasRenderingContext2D, url: string, f: Fonts, color: string, y = 1626) {
-  text(ctx, url.replace(/^https?:\/\//, ""), W / 2, y, { size: 22, family: f.latin, color, max: W - 160 });
+function footer(ctx: CanvasRenderingContext2D, url: string, f: Fonts, color: string, y = 1626, outline?: string) {
+  text(ctx, url.replace(/^https?:\/\//, ""), W / 2, y, { size: 22, family: f.latin, color, max: W - 160, outline });
 }
 
 /* ---------- illustrations (flat vector) ---------- */
@@ -347,7 +365,7 @@ async function hero(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Stand
     ctx.fillStyle = c.anchor;
     ctx.fill();
   });
-  names(ctx, o, f, 560, 900, "#FFFFFF", c.gold);
+  names(ctx, o, f, 560, 900, "#FFFFFF", c.goldOnAnchor);
 
   await qrCard(ctx, c, f, o.url, 318, 770, 530, 440, true);
   seal(ctx, c, f, 872, 790, 92, ...SEALS[0]);
@@ -364,7 +382,7 @@ async function hero(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Stand
     text(ctx, gu, x + 100, 1500, { size: 32, family: f.gu, weight: 700, color: c.anchor, max: 215, align: "left" });
     text(ctx, en, x + 100, 1536, { size: 22, family: f.latin, weight: 500, color: c.muted, max: 215, align: "left" });
   });
-  footer(ctx, o.url, f, c.onBurst, 1628);
+  footer(ctx, o.url, f, c.onBurst, 1628, c.halo);
 }
 
 async function showcase(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: StandeeContent, kind: PromoIllustration) {
@@ -372,7 +390,7 @@ async function showcase(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: S
 
   shadowed(ctx, () => roundRect(ctx, 117, 50, 932, 110, 22, c.gold));
   text(ctx, PILL_EN, W / 2, 128, { size: 66, family: f.display, color: c.onGold, max: 860 });
-  names(ctx, o, f, 262, 1000, c.onBurst, c.onBurst, 72);
+  names(ctx, o, f, 262, 1000, c.onBurst, c.onBurst, 72, c.halo);
 
   // Dark L-frame on the left and bottom, holding a white sheet with a slanted top
   ctx.fillStyle = c.anchor;
@@ -441,12 +459,12 @@ async function slash(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Stan
 
   roundRect(ctx, 383, 46, 400, 64, 32, c.anchor);
   text(ctx, HOOK_GU, W / 2, 90, { size: 30, family: f.gu, weight: 700, color: "#FFFFFF", max: 360 });
-  text(ctx, HOOK_EN, W / 2, 272, { size: 172, family: f.display, color: c.onBurst, max: 1000, hard: "rgba(0,0,0,0.28)" });
+  text(ctx, HOOK_EN, W / 2, 272, { size: 172, family: f.display, color: c.onBurst, max: 1000, hard: "rgba(0,0,0,0.28)", outline: c.halo });
   if (o.nameGu) {
-    text(ctx, o.nameGu, W / 2, 362, { size: 62, family: f.gu, weight: 700, color: c.onBurst, max: 980 });
-    text(ctx, o.name.toUpperCase(), W / 2, 418, { size: 40, family: f.display, color: c.onBurst, max: 980 });
+    text(ctx, o.nameGu, W / 2, 362, { size: 62, family: f.gu, weight: 700, color: c.onBurst, max: 980, outline: c.halo });
+    text(ctx, o.name.toUpperCase(), W / 2, 418, { size: 40, family: f.display, color: c.onBurst, max: 980, outline: c.halo });
   } else {
-    text(ctx, o.name.toUpperCase(), W / 2, 380, { size: 70, family: f.display, color: c.onBurst, max: 980 });
+    text(ctx, o.name.toUpperCase(), W / 2, 380, { size: 70, family: f.display, color: c.onBurst, max: 980, outline: c.halo });
   }
 
   await qrCard(ctx, c, f, o.url, 333, 476, 500, 420, true);
@@ -485,7 +503,7 @@ async function sealLayout(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o:
     ctx.fill();
   }
   shadowed(ctx, () => roundRect(ctx, 110, 72, W - 220, 196, 14, c.anchor));
-  names(ctx, o, f, 168, 880, "#FFFFFF", c.gold, 70);
+  names(ctx, o, f, 168, 880, "#FFFFFF", c.goldOnAnchor, 70);
 
   // Big wax seal holding the QR
   const cx = W / 2;
@@ -556,9 +574,9 @@ async function ribbon(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Sta
     ctx.restore();
   }
 
-  names(ctx, o, f, 170, 1000, c.onBurst, c.onBurst, 90);
+  names(ctx, o, f, 170, 1000, c.onBurst, c.onBurst, 90, c.halo);
   shadowed(ctx, () => roundRect(ctx, 283, 280, 600, 84, 42, c.anchor));
-  text(ctx, HOOK_EN, W / 2, 340, { size: 54, family: f.display, color: c.gold === "#FFFFFF" ? "#FFFFFF" : c.gold, max: 540 });
+  text(ctx, HOOK_EN, W / 2, 340, { size: 54, family: f.display, color: c.goldOnAnchor, max: 540 });
 
   // Ticket card with a corner ribbon
   const x = 233;
@@ -598,10 +616,10 @@ async function ribbon(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Sta
   STEPS.forEach(([gu, en], i) => {
     const sx = 270 + i * 313;
     seal(ctx, c, f, sx, 1270, 66, String(i + 1));
-    text(ctx, gu, sx, 1392, { size: 32, family: f.gu, weight: 700, color: c.onBurst, max: 290 });
-    text(ctx, en, sx, 1428, { size: 22, family: f.latin, weight: 500, color: c.onBurst, max: 290 });
+    text(ctx, gu, sx, 1392, { size: 32, family: f.gu, weight: 700, color: c.onBurst, max: 290, outline: c.halo });
+    text(ctx, en, sx, 1428, { size: 22, family: f.latin, weight: 500, color: c.onBurst, max: 290, outline: c.halo });
   });
-  footer(ctx, o.url, f, c.onBurst, 1610);
+  footer(ctx, o.url, f, c.onBurst, 1610, c.halo);
 }
 
 /* ---------- square (status post and sticker) ---------- */
@@ -626,7 +644,7 @@ async function square(ctx: CanvasRenderingContext2D, c: Colors, f: Fonts, o: Sta
   ctx.fillStyle = "#FFFFFF";
   fitFont(ctx, INSTR_GU, 700, 56, f.gu, 820);
   ctx.fillText(INSTR_GU, S / 2, 896);
-  ctx.fillStyle = c.gold;
+  ctx.fillStyle = c.goldOnAnchor;
   fitFont(ctx, "SCAN TO COLLECT STAMPS", 400, 48, f.display, 820);
   ctx.fillText("SCAN TO COLLECT STAMPS", S / 2, 966);
 }

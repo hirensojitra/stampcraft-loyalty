@@ -31,6 +31,7 @@ import { OneTimePassword } from "./people";
 import type { PlanRow } from "./plans";
 import { CategoryPill } from "./shops-list";
 import type { CategoryRow } from "@/lib/categories";
+import { StandeeGenerator } from "../admin/standee";
 
 interface PaymentRow {
   id: string;
@@ -311,6 +312,26 @@ export function ShopDetail({ id, appUrl }: { id: string; appUrl: string }) {
 
           <Panel title="Usage, last 12 weeks">
             <TrendChart weeks={data.weeks} />
+          </Panel>
+
+          <Panel title="QR standee" action={<Pill tone={shop.limits.standeePro ? "good" : "neutral"}>{shop.limits.standeePro ? "Premium" : "Basic"}</Pill>}>
+            <div className="px-5 py-4">
+              <p className="mb-4 text-sm text-stone">
+                {shop.limits.standeePro
+                  ? "The owner can use every design and size."
+                  : "The owner can print the Classic design in A5 or A4. You can download any design here, for example to print one for them."}
+              </p>
+              <StandeeGenerator
+                slug={shop.slug}
+                appUrl={appUrl || null}
+                name={shop.name}
+                nameGu={shop.nameGu}
+                tagline={shop.tagline}
+                accent={shop.themeAccent}
+                pro={shop.limits.standeePro}
+                admin
+              />
+            </div>
           </Panel>
 
           <Notes shopId={shop.id} notes={data.notes} onChange={load} />

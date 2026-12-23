@@ -7,6 +7,21 @@ export function rgba(hex: string, a: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
+function luminance(hex: string) {
+  const n = parseInt(hex.replace("#", "").slice(0, 6), 16);
+  const ch = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+
+/** WCAG contrast ratio between two hex colours (1 to 21). */
+export function contrast(a: string, b: string) {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+}
+
 /** Darkens (negative) or lightens (positive) a hex colour by a fraction. */
 export function shade(hex: string, amount: number) {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16);

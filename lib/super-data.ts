@@ -10,6 +10,8 @@ export interface SuperShopRow {
   slug: string;
   name: string;
   nameGu: string | null;
+  tagline: string | null;
+  themeAccent: string;
   isActive: boolean;
   allowedSkins: SkinId[];
   customerSkin: SkinId;
@@ -94,6 +96,8 @@ export async function superShopRows(where: { id?: string } = {}): Promise<SuperS
       slug: s.slug,
       name: s.name,
       nameGu: s.nameGu,
+      tagline: s.tagline,
+      themeAccent: s.themeAccent,
       isActive: s.isActive,
       allowedSkins: normalizeAllowedSkins(s.allowedSkins),
       customerSkin: effectiveSkin(s.customerSkin, s.allowedSkins),
