@@ -48,7 +48,7 @@ export interface ShowData {
 }
 
 /** One part of the show. `i` is the winner it belongs to (-1 for the opening and closing parts). */
-interface Segment {
+export interface Segment {
   kind: "intro" | "card" | "roll" | "reveal" | "finale" | "outro";
   start: number;
   end: number;
@@ -349,11 +349,25 @@ function headline(ctx: CanvasRenderingContext2D, data: ShowData, text: string, c
   ctx.shadowBlur = 0;
 }
 
+/** The part of the show playing at time `t`. */
+export function segmentAt(plan: ShowPlan, t: number) {
+  return plan.segments.find((s) => t >= s.start && t < s.end) ?? plan.segments[plan.segments.length - 1]!;
+}
+
+/**
+ * A picture layered between the background and the text: the 3D drum, tickets and confetti.
+ * When it is given, the flat ticket and the reveal confetti are left out.
+ */
+export type ShowLayer = (t: number) => CanvasImageSource | null;
+
 /** Draws the show at time `t` (seconds). */
-export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: ShowPlan, t: number) {
+export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: ShowPlan, t: number, layer?: ShowLayer | null) {
   background(ctx, data, t);
+  const pic = layer ? layer(t) : null;
+  if (pic) ctx.drawImage(pic, 0, 0, SHOW_W, SHOW_H);
+  const flat = !pic;
   header(ctx, data);
-  const seg = plan.segments.find((s) => t >= s.start && t < s.end) ?? plan.segments[plan.segments.length - 1]!;
+  const seg = segmentAt(plan, t);
   const u = Math.min(t, plan.duration) - seg.start;
   const midY = SHOW_H * 0.52;
 
@@ -372,13 +386,15 @@ export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: 
     ctx.fillStyle = rgba("#ffffff", 0.85);
     ctx.font = `600 46px ${data.fonts.text}`;
     ctx.fillText(data.labels.stats, SHOW_W / 2, midY + 30);
-    ctx.globalAlpha = easeOut((u - 1.2) / 0.5);
-    const wobble = Math.sin(u * 3) * 0.04;
-    ctx.save();
-    ctx.translate(SHOW_W / 2, midY + 330);
-    ctx.rotate(wobble);
-    drawTicket(ctx, data, 0, 0, 0.85, "?", 0, 0.5 + 0.5 * Math.sin(u * 4));
-    ctx.restore();
+    if (flat) {
+      ctx.globalAlpha = easeOut((u - 1.2) / 0.5);
+      const wobble = Math.sin(u * 3) * 0.04;
+      ctx.save();
+      ctx.translate(SHOW_W / 2, midY + 330);
+      ctx.rotate(wobble);
+      drawTicket(ctx, data, 0, 0, 0.85, "?", 0, 0.5 + 0.5 * Math.sin(u * 4));
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
   } else if (seg.kind === "finale") {
     headline(ctx, data, data.labels.congrats, 470, 120);
@@ -481,7 +497,7 @@ export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: 
         scale = 1 + 0.1 * Math.sin(Math.min(1, u / 0.35) * Math.PI);
         glow = 1;
       }
-      drawTicket(ctx, data, SHOW_W / 2, midY - 40, scale, text, slide, glow);
+      if (flat) drawTicket(ctx, data, SHOW_W / 2, midY - 40, scale, text, slide, glow);
       if (seg.kind === "reveal") {
         const up = easeOutBack((u - 0.2) / 0.6);
         ctx.globalAlpha = clamp01((u - 0.15) / 0.3);
@@ -495,8 +511,10 @@ export function renderShow(ctx: CanvasRenderingContext2D, data: ShowData, plan: 
         ctx.fillText(r.phone, SHOW_W / 2, midY + 410);
         ctx.restore();
         ctx.globalAlpha = 1;
-        confetti(ctx, r.ticketNo + seg.i, u, SHOW_W / 2, midY - 40, top ? 220 : 120);
-        if (top) confetti(ctx, r.ticketNo + 77, u - 0.5, SHOW_W / 2, midY - 240, 160);
+        if (flat) {
+          confetti(ctx, r.ticketNo + seg.i, u, SHOW_W / 2, midY - 40, top ? 220 : 120);
+          if (top) confetti(ctx, r.ticketNo + 77, u - 0.5, SHOW_W / 2, midY - 240, 160);
+        }
       }
     }
   }

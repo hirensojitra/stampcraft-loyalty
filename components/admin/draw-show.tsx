@@ -8,6 +8,7 @@ import { useI18n } from "../i18n-provider";
 import { Button, Notice, cx, useScrollLock } from "../ui";
 import { cssFontFamily } from "./standee-kit";
 import { SHOW_H, SHOW_W, planShow, renderShow, scheduleSound, type ShowData } from "./draw-show-scene";
+import type { Show3D } from "./draw-show-3d";
 
 export interface DrawShowShop {
   name: string;
@@ -18,7 +19,7 @@ export interface DrawShowShop {
   accent: string;
 }
 
-type Mode = "idle" | "playing" | "recording" | "done";
+type Mode = "idle" | "playing" | "recording" | "making" | "done";
 
 const loadImage = (src: string | null) =>
   new Promise<HTMLImageElement | null>((resolve) => {
@@ -75,7 +76,22 @@ export function DrawShow({
   const [error, setError] = useState<string | null>(null);
   const format = useMemo(() => (typeof window === "undefined" ? null : pickFormat()), []);
   const plan = useMemo(() => (data ? planShow(data) : null), [data]);
+  /** Whether the reel can be made frame by frame (smooth); null while checking. Live recording otherwise. */
+  const [smooth, setSmooth] = useState<boolean | null>(null);
+  const [progress, setProgress] = useState(0);
+  const makingRef = useRef<AbortController | null>(null);
   useScrollLock(true);
+
+  useEffect(() => {
+    let alive = true;
+    import("./reel-maker")
+      .then((m) => m.canMakeReel())
+      .catch(() => false)
+      .then((ok) => alive && setSmooth(ok));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Gather the images and fonts once, then draw the opening frame.
   useEffect(() => {
@@ -142,12 +158,33 @@ export function DrawShow({
     };
   }, [draw, shop, lang, t, practice]);
 
+  /** The 3D drum, tickets and confetti; the flat show plays until it is ready, or where WebGL is missing. */
+  const [scene3d, setScene3d] = useState<Show3D | null>(null);
+  useEffect(() => {
+    if (!data || !plan) return;
+    let alive = true;
+    let made: Show3D | null = null;
+    import("./draw-show-3d")
+      .then((m) => {
+        if (!alive) return;
+        // A lighter render for the live screen; the reel renders its own at full size.
+        made = m.createShow3D(data, plan, 0.6);
+        setScene3d(made);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      made?.dispose();
+      setScene3d(null);
+    };
+  }, [data, plan]);
+
   const paint = useCallback(
     (time: number) => {
       const ctx = canvasRef.current?.getContext("2d");
-      if (ctx && data && plan) renderShow(ctx, data, plan, time);
+      if (ctx && data && plan) renderShow(ctx, data, plan, time, scene3d?.layer);
     },
-    [data, plan],
+    [data, plan, scene3d],
   );
 
   useEffect(() => {
@@ -155,6 +192,8 @@ export function DrawShow({
   }, [mode, paint]);
 
   const stopAll = useCallback(() => {
+    makingRef.current?.abort();
+    makingRef.current = null;
     cancelAnimationFrame(rafRef.current);
     const ac = audioRef.current;
     audioRef.current = null;
@@ -168,8 +207,50 @@ export function DrawShow({
     [clip],
   );
 
+  const fileName = (ext: string) => `${practice ? "practice-" : ""}lucky-draw-${shop.slug}.${ext}`;
+
+  /** Builds the reel frame by frame, showing every few frames as a preview. */
+  async function make() {
+    if (!data || !plan) return;
+    stopAll();
+    setError(null);
+    setProgress(0);
+    setMode("making");
+    const job = new AbortController();
+    makingRef.current = job;
+    try {
+      const { makeReel } = await import("./reel-maker");
+      const blob = await makeReel(data, plan, {
+        signal: job.signal,
+        onProgress: (done, frame) => {
+          setProgress(done);
+          canvasRef.current?.getContext("2d")?.drawImage(frame, 0, 0);
+        },
+      });
+      const file = new File([blob], fileName("mp4"), { type: blob.type });
+      setClip((old) => {
+        if (old) URL.revokeObjectURL(old.url);
+        return { url: URL.createObjectURL(blob), file };
+      });
+      setMode("done");
+    } catch (err) {
+      if (job.signal.aborted) {
+        setMode("idle");
+        return;
+      }
+      console.error(err);
+      // Fall back to recording while it plays, from the next tap.
+      setSmooth(false);
+      setError(t("draw.show.makeFailed"));
+      setMode("idle");
+    } finally {
+      if (makingRef.current === job) makingRef.current = null;
+    }
+  }
+
   async function start(record: boolean) {
     if (!data || !plan || !canvasRef.current) return;
+    if (record && smooth) return make();
     stopAll();
     setError(null);
     const ac = new AudioContext();
@@ -202,7 +283,7 @@ export function DrawShow({
       };
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: format.mime.split(";")[0] });
-        const file = new File([blob], `${practice ? "practice-" : ""}lucky-draw-${shop.slug}.${format.ext}`, {
+        const file = new File([blob], fileName(format.ext), {
           type: blob.type,
         });
         setClip((old) => {
@@ -241,7 +322,7 @@ export function DrawShow({
   }
   const canShare = clip && typeof navigator !== "undefined" && navigator.canShare?.({ files: [clip.file] });
 
-  const busy = mode === "playing" || mode === "recording";
+  const busy = mode === "playing" || mode === "recording" || mode === "making";
   const seconds = plan ? Math.round(plan.duration) : 0;
 
   return (
@@ -294,6 +375,17 @@ export function DrawShow({
             {error}
           </Notice>
         ) : null}
+        {mode === "making" ? (
+          <div className="flex w-full max-w-sm flex-col items-center gap-2" role="status">
+            <p className={cx("text-sm text-white/80", gu)}>{t("draw.show.making", { p: Math.round(progress * 100) })}</p>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="h-full rounded-full bg-white transition-[width] duration-200" style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => stopAll()}>
+              <span className={gu}>{t("draw.show.makeCancel")}</span>
+            </Button>
+          </div>
+        ) : null}
         {mode === "recording" ? (
           <p className={cx("flex items-center gap-2 text-sm text-white/80", gu)} role="status">
             <span className="size-2.5 animate-pulse rounded-full bg-red-500" aria-hidden />
@@ -306,9 +398,9 @@ export function DrawShow({
               {mode === "done" ? <RotateCcw className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
               <span className={gu}>{mode === "done" ? t("draw.show.replay") : t("draw.show.play")}</span>
             </Button>
-            <Button variant="secondary" disabled={!data} onClick={() => void start(true)}>
+            <Button variant="secondary" disabled={!data || smooth === null} onClick={() => void start(true)}>
               <Download className="size-4" aria-hidden />
-              <span className={gu}>{clip ? t("draw.show.recordAgain") : t("draw.show.record", { s: seconds })}</span>
+              <span className={gu}>{smooth ? (clip ? t("draw.show.makeAgain") : t("draw.show.make")) : clip ? t("draw.show.recordAgain") : t("draw.show.record", { s: seconds })}</span>
             </Button>
             {clip ? (
               <Button variant="approve" onClick={download}>
@@ -328,8 +420,8 @@ export function DrawShow({
             ) : null}
           </div>
         ) : null}
-        {!busy && format?.ext === "webm" ? <p className={cx("text-center text-xs text-white/60", gu)}>{t("draw.show.webmNote")}</p> : null}
-        {!busy && !clip ? <p className={cx("text-center text-xs text-white/60", gu)}>{t("draw.show.recordHint")}</p> : null}
+        {!busy && !smooth && format?.ext === "webm" ? <p className={cx("text-center text-xs text-white/60", gu)}>{t("draw.show.webmNote")}</p> : null}
+        {!busy && !clip ? <p className={cx("text-center text-xs text-white/60", gu)}>{smooth ? t("draw.show.makeHint") : t("draw.show.recordHint")}</p> : null}
       </div>
     </div>
   );
